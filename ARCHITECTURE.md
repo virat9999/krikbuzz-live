@@ -1,6 +1,18 @@
 # Krikbuzz Live
 
-Local prototype: Express, ws, a React client, deterministic T20 scoring and a single embedded PGlite writer. Each socket drains committed rows through a monotonic high-water mark. Local SQL scripts are test scaffolding pending Drizzle. The production topology, separate workers and services below are planned.
+## Implementation status
+
+The default server runs a single PGlite database, an Express API and a native WebSocket hub on loopback. The React application reads a snapshot before connecting. On reconnect it replays from its last contiguous cursor. A separate frozen view supports replay while live updates continue. IndexedDB stores the score and cursor together. The service worker caches a versioned list of public assets. Server-side history is required for full replay. After a restore, an authoritative snapshot can replace an ahead-of-server cursor if that observed cursor still matches the IndexedDB record. Older chat pages use exclusive message IDs and preserve the visible reading position.
+
+The SQL files in sql/ cover users, matches, balls, outbox, commentary, predictions, chat, summaries, push delivery and request limits. A ball stores the game and innings identifiers and compact post-delivery totals. The match row holds the latest complete reducer state. Separate match cycle, team and player tables remain planned. Batters and bowlers currently use stable order indexes.
+
+The optional pg adapter moves the automatic writer to a separate simulator process. A dedicated session acquires the advisory lock. Admin operations still serialize against the match row. The migration entry point uses Drizzle to execute the ordered repository SQL in one transaction. The embedded and Drizzle migration paths require a matching ordered prefix of file checksums. Legacy local databases establish their first checksums when upgraded. This cannot detect prior file edits. The Redis relay publishes a hint after commit. Each hub periodically checks the database even without a hint. Hubs share in-flight reads only when both cursor bounds match. Local tests used an embedded database and a test publisher, without a native Redis server.
+
+Request limits use database time and transactional rows so an outage of the notification bus does not reset them. Login and Ask keys are keyed digests. Chat attempts use the authenticated user id. AI inference is optional and separate from score transactions. An operator CLI reads job counts and recent storage latency in one SQL statement. No public metrics endpoint exposes the queue. The local model adapter caps metadata at 2 MiB and chat responses at 64 KiB. It rejects explicit truncation. Standard Ask commands execute directly. Eligible paraphrases can use a local model to select an intent that must agree with the recognized topic. The server supplies all facts. Stored highlights and commentary use delivery evidence and schema checks. Push subscriptions are encrypted and restricted to supported endpoints. The worker prunes up to 256 expired delivery records per poll and checks the subscription revision before removing a rejected endpoint. Notification claims favor avoiding duplicates over retrying an ambiguous send.
+
+The production diagram and remaining target design below describe intended deployment. The host, native services, model and push delivery are unverified. See [verification notes](TESTING.md) and [setup](README.md).
+
+## Target design
 
 A fan who returns after a tunnel should see the current score, how it changed and which deliveries mattered. The live view, replay, catch-up and answers share one ordered record of play. A slow commentary request must never delay a delivery.
 
@@ -26,7 +38,7 @@ flowchart TD
     Service <--> Model
 ```
 
-One TypeScript codebase with explicit modules for identity, cricket, predictions, chat, live transport and AI. React, Vite, Tailwind and local SVGs on the client. Node.js, Express, native WebSocket protocol via ws, Zod and Drizzle migrations on the server. PostgreSQL owns durable state. Redis handles small notifications and shared rate limits. Separate process entry points for the simulator, relay and workers keep slow services off the score path. Start with one API instance and prove replay before running two. Avoid independent microservices for tightly coupled writes.
+One TypeScript codebase with explicit modules for identity, cricket, predictions, chat, live transport and AI. React, Vite, Tailwind and local SVGs on the client. Node.js, Express, native WebSocket protocol via ws, Zod and Drizzle migrations on the server. PostgreSQL owns durable state. Redis handles small notifications. PostgreSQL currently owns the shared rate limits. Separate process entry points for the simulator, relay and workers keep slow services off the score path. Start with one API instance and prove replay before running two. Avoid independent microservices for tightly coupled writes.
 
 ## Data and invariants
 
@@ -64,7 +76,7 @@ Number overs 1–20 for predictions and explicitly expose the open over. Seriali
 
 ## Replay without a race
 
-Register a connection in buffering mode before reading the committed high-water mark H. Stream indexed rows where since < seq ≤ H in ascending order using bounded internal batches. Merge buffered events above H by sequence, filling any gap from storage. Switch to live delivery without an asynchronous gap. Bound the queue and repeat from the last confirmed cursor on overflow. Validate match scope, since=0, absent, invalid and future cursors. Provide a snapshot endpoint with its own consistent seq for first visits. Never make a first-time visitor download weeks of history. Keep the required REST replay complete using streamed JSON when large.
+Register a connection in buffering mode before reading the committed high-water mark H. Stream indexed rows where since < seq <= H in ascending order using bounded internal batches. Merge buffered events above H by sequence, filling any gap from storage. Switch to live delivery without an asynchronous gap. Bound the queue and repeat from the last confirmed cursor on overflow. Validate match scope, since=0, absent, invalid and future cursors. Provide a snapshot endpoint with its own consistent seq for first visits. Never make a first-time visitor download weeks of history. Keep the required REST replay complete using streamed JSON when large.
 
 Persist the score snapshot and last contiguous seq in one IndexedDB transaction. Ignore duplicates. On a gap, buffer later messages and replay from the previous cursor. Use ping/pong, jittered bounded exponential reconnect, online and app-resume checks. After sleep, show the last known timestamp until synchronized. Freeze replay selection independently of the live cursor. Group missed plays by game and innings. Never subtract totals across resets. Resume after browser crash, server restart and Redis loss. No silent data loss.
 

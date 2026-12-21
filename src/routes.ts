@@ -1,0 +1,191 @@
+import { pushConfig, registerPush } from "./push.js";
+import { form } from "./form.js";
+import { classifier, configuredModel } from "./model.js";
+import { z } from "zod";
+import { askMatch } from "./ask.js";
+import { history } from "./history.js";
+import { chat } from "./chat.js";
+import express from "express";
+import type { Database } from "./db.js";
+import { identity } from "./auth.js";
+import { maySimulate } from "./identity.js";
+import { predict } from "./predictions.js";
+import { snapshot, writeBall } from "./store.js";
+export function mutations(app: express.Express, db: Database) {
+  const auth = identity(db);
+  app.get("/api/matches/demo/predictions/me", (req, res, next) => {
+    auth
+      .current(req.headers.authorization)
+      .then(async (user) => {
+        if (!user) {
+          res.status(401).json({ error: "Sign in required" });
+          return;
+        }
+        res.json(await form(db, user.id));
+      })
+      .catch(next);
+  });
+  const generate = configuredModel();
+  const moderate = generate ? classifier(generate) : undefined;
+  app.use("/api", express.json({ limit: "8kb", inflate: false }));
+  const push = pushConfig();
+  app.get("/api/push/key", (_, res) => {
+    res.json({ publicKey: push?.publicKey ?? null });
+  });
+  const subscription: express.RequestHandler = (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    auth
+      .current(req.headers.authorization)
+      .then(async (user) => {
+        if (!user) {
+          res.status(401).json({ error: "Sign in required" });
+          return;
+        }
+        if (!push) {
+          res.status(503).json({ error: "Push disabled" });
+          return;
+        }
+        const status = await registerPush(
+          db,
+          push.key,
+          user.id,
+          req.body,
+          req.method === "DELETE",
+        );
+        if (status === 204) res.status(204).end();
+        else if (status === 201) res.status(201).json({ subscribed: true });
+        else res.status(status).json({ error: "Subscription rejected" });
+      })
+      .catch(next);
+  };
+  app.post("/api/push/subscription", subscription);
+  app.delete("/api/push/subscription", subscription);
+  app.post(
+    "/api/matches/demo/ask",
+    (req, res, next) => {
+      auth
+        .allowed("ask:" + (req.ip ?? "local"), 20)
+        .then((ok) => {
+          if (!ok) {
+            res.status(429).json({ error: "Rate limited" });
+            return;
+          }
+          next();
+        })
+        .catch(next);
+    },
+    (req, res, next) => {
+      const parsed = z
+        .strictObject({
+          question: z.string().trim().min(1).max(240),
+          seq: z.int().nonnegative().optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(422).json({ error: "Invalid question" });
+        return;
+      }
+      snapshot(db)
+        .then(async (head) => {
+          const seq = parsed.data.seq ?? head.seq;
+          if (seq > head.seq) {
+            res.status(422).json({ error: "Future sequence" });
+            return;
+          }
+          res.json(
+            await askMatch(
+              parsed.data.question,
+              seq ? await history(db, seq) : null,
+              generate,
+            ),
+          );
+        })
+        .catch(next);
+    },
+  );
+  app.post(["/api/auth/signup", "/api/auth/login"], (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    auth
+      .authenticate(
+        req.path.toLowerCase().replace(/\/$/, "").endsWith("signup"),
+        req.body,
+        req.ip ?? "unknown",
+      )
+      .then((value) => {
+        if (typeof value === "number") {
+          res.status(value).json({
+            error:
+              value === 401
+                ? "Invalid credentials"
+                : value === 409
+                  ? "Email unavailable"
+                  : value === 429
+                    ? "Rate limited"
+                    : "Invalid input",
+          });
+          return;
+        }
+        res.json(value);
+      })
+      .catch(next);
+  });
+  app.post(
+    [
+      "/api/matches/demo/predictions",
+      "/api/matches/demo/simulate",
+      "/api/matches/demo/chat",
+    ],
+    (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      auth
+        .current(req.headers.authorization)
+        .then(async (user) => {
+          if (!user) {
+            res.status(401).json({ error: "Sign in required" });
+            return;
+          }
+          if (/\/chat\/?$/i.test(req.path)) {
+            const outcome = await chat(db, user.id, req.body, moderate);
+            if (typeof outcome === "number") {
+              res.status(outcome).json({
+                error:
+                  outcome === 503
+                    ? "Moderation unavailable"
+                    : outcome === 429
+                      ? "Slow down"
+                      : "Message rejected",
+              });
+              return;
+            }
+            res.status(201).json(outcome);
+            return;
+          }
+          if (req.path.toLowerCase().replace(/\/$/, "").endsWith("simulate")) {
+            if (!maySimulate(user.role)) {
+              res.status(403).json({ error: "Admin required" });
+              return;
+            }
+            const ball = await writeBall(db, (await snapshot(db)).seq);
+            if (!ball) {
+              res.status(409).json({ error: "Delivery not due" });
+              return;
+            }
+            res.json(ball);
+            return;
+          }
+          const status = await predict(db, user.id, req.body);
+          res.status(status).json(
+            status === 201
+              ? { state: "pending" }
+              : {
+                  error:
+                    status === 409
+                      ? "Closed or duplicate pick"
+                      : "Invalid prediction",
+                },
+          );
+        })
+        .catch(next);
+    },
+  );
+}

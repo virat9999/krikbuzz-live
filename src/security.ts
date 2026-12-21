@@ -1,0 +1,62 @@
+import { randomBytes } from "node:crypto";
+import type { Express } from "express";
+export function signingKey(
+  secret = process.env.JWT_SECRET_HEX,
+  required = process.env.NODE_ENV === "production" ||
+    !!process.env.DATABASE_URL,
+) {
+  if (!secret && !required) return randomBytes(32);
+  if (!secret || !/^[0-9a-f]{64}$/i.test(secret))
+    throw Error("Set JWT_SECRET_HEX to 32 random bytes encoded as hex");
+  return Buffer.from(secret, "hex");
+}
+export function publicOrigin(
+  origin = process.env.PUBLIC_ORIGIN,
+  production = process.env.NODE_ENV === "production",
+) {
+  if (!origin && !production) return undefined;
+  if (
+    !origin ||
+    !origin.startsWith("https://") ||
+    new URL(origin).origin !== origin
+  )
+    throw Error("PUBLIC_ORIGIN must be an HTTPS origin");
+  return origin;
+}
+export function accepts(
+  origin: string | undefined,
+  host: string | undefined,
+  expected = publicOrigin(),
+) {
+  if (!host) return false;
+  if (expected)
+    return host === new URL(expected).host && (!origin || origin === expected);
+  return (
+    /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$/.test(host) &&
+    (!origin || origin === "http://" + host)
+  );
+}
+export function secure(app: Express) {
+  const expected = publicOrigin();
+  if (expected) app.set("trust proxy", "loopback");
+  app.use((req, res, next) => {
+    res.set({
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'; connect-src 'self' " +
+        (expected
+          ? expected.replace("https:", "wss:")
+          : "ws://127.0.0.1:* ws://localhost:*"),
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
+      "X-Frame-Options": "SAMEORIGIN",
+    });
+    if (expected) res.set("Strict-Transport-Security", "max-age=31536000");
+    if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
+    if (!accepts(req.headers.origin, req.headers.host, expected)) {
+      res.status(403).json({ error: "Invalid origin" });
+      return;
+    }
+    next();
+  });
+}

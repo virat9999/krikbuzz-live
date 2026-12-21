@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createApp } from "./app.js";
+import { localDatabase } from "./database.js";
+test("public registration, login and current role authorization", async (t) => {
+  const db = await localDatabase();
+  const server = createApp(db).listen(0, "127.0.0.1");
+  t.after(async () => {
+    server.close();
+    await db.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  function post(path: string, body: unknown, token = "") {
+    return fetch(
+      "http://127.0.0.1:" +
+        (typeof address === "object" && address?.port) +
+        "/api/" +
+        path,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+  const creds = { email: "Fan@example.org", password: "an-example-passphrase" };
+  const fan = { ...creds, name: "Fan" };
+  const signup = "auth/signup",
+    login = "auth/login",
+    admin = "matches/demo/simulate",
+    pick = "matches/demo/predictions";
+  assert.equal((await post(signup, { ...fan, role: "admin" })).status, 422);
+  assert.equal(
+    (await post(signup, { ...fan, name: "x".repeat(9000) })).status,
+    413,
+  );
+  const created = await (await post(signup, fan)).json();
+  assert.equal(created.user.role, "fan");
+  assert(!("password_hash" in created.user));
+  assert.equal((await post(signup, fan)).status, 409);
+  assert.equal(
+    (await post(login, { ...creds, password: "an-incorrect-password" })).status,
+    401,
+  );
+  const { token } = await (await post(login, creds)).json();
+  assert.equal((await post(admin, {}, token + "x")).status, 401);
+  assert.equal((await post(admin, {}, token)).status, 403);
+  assert.equal(
+    (await post(pick, { innings: 1, over: 1, bucket: "11+" }, token)).status,
+    201,
+  );
+  assert.equal(
+    (await post("matches/demo/chat", { text: "Good over" }, token)).status,
+    503,
+  );
+  assert.equal(
+    (await post("matches/demo/chat", { text: "idiot" }, token)).status,
+    422,
+  );
+  assert.equal(
+    (await post("matches/demo/ask", { question: "sixes" })).status,
+    200,
+  );
+  assert.equal(
+    (await post("matches/demo/ask", { question: "sixes", seq: 99 })).status,
+    422,
+  );
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 16 * 60000 });
+  try {
+    assert.equal((await post(admin, {}, token)).status, 401);
+  } finally {
+    t.mock.timers.reset();
+  }
+  await db.exec("update users set role='admin',token_version=1");
+  assert.equal((await post(admin, {}, token)).status, 401);
+  const elevated = await (await post(login, creds)).json();
+  assert.equal((await post(admin, {}, elevated.token)).status, 200);
+});

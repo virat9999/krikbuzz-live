@@ -96,7 +96,7 @@ const checks = {
     assert.equal(await judge("You are an idiot"), "reject");
   },
   push: async () => {
-    const { default: webpush } = await import("web-push");
+    const webpush = await import("web-push");
     const cfg = pushConfig();
     assert(cfg && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_CONTACT);
     webpush.setVapidDetails(

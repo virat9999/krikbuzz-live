@@ -16,6 +16,12 @@ async function measure(clients) {
     "ws://127.0.0.1:" + server.address().port + "/ws?matchId=demo&since=0";
   const arrivals = Array.from({ length: clients }, () => []);
   const commits = [];
+  const usage = process.cpuUsage(),
+    started = performance.now();
+  let peakRss = 0;
+  const sampler = setInterval(() => {
+    peakRss = Math.max(peakRss, process.memoryUsage().rss);
+  }, 250);
   let errors = 0;
   try {
     await Promise.all(
@@ -70,11 +76,23 @@ async function measure(clients) {
     const maxInterval = Math.max(
       ...commits.slice(1).map((n, i) => n - commits[i]),
     );
+    const cpu = process.cpuUsage(usage);
     console.log(
       JSON.stringify({
         clients,
         rounds,
         samples: timings.length,
+        meanMs: Number(
+          (timings.reduce((a, b) => a + b, 0) / timings.length).toFixed(2),
+        ),
+        cpuCores: Number(
+          (
+            (cpu.user + cpu.system) /
+            1000 /
+            (performance.now() - started)
+          ).toFixed(3),
+        ),
+        peakRssMiB: Math.round(peakRss / 1048576),
         missing,
         duplicates,
         unordered,
@@ -94,8 +112,9 @@ async function measure(clients) {
     )
       process.exitCode = 1;
   } finally {
+    clearInterval(sampler);
     stop();
     await db.close();
   }
 }
-for (const clients of [50, 100]) await measure(clients);
+for (const clients of [10, 50, 100]) await measure(clients);

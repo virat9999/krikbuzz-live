@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { localDatabase } from "./database.js";
 import { writeBall } from "./store.js";
+import { createApp } from "./app.js";
+import { once } from "node:events";
 import { processOne, describe } from "./commentary.js";
 test("commentary fixture rejects invention, stale lease and wrong sequence without holding score", async (t) => {
   const db = await localDatabase();
@@ -29,6 +31,32 @@ test("commentary fixture rejects invention, stale lease and wrong sequence witho
   assert.deepEqual((await db.query("select line from commentary")).rows, [
     { line: valid.line },
   ]);
+  const server = createApp(db).listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const base =
+    "http://127.0.0.1:" + address.port + "/api/matches/demo/commentary";
+  const response = await fetch(base + "?ids=2,1");
+  assert.deepEqual((await response.json()).lines, [
+    { seq: 1, line: valid.line, pending: false },
+    { seq: 2, line: null, pending: true },
+  ]);
+  assert.equal((await (await fetch(base + "/1")).json()).line, valid.line);
+  for (const query of [
+    "?ids=0",
+    "?ids=01",
+    "?ids=1,1",
+    "/1,2",
+    "?ids=" + Array.from({ length: 33 }, (_, i) => i + 1).join(","),
+  ])
+    assert.equal((await fetch(base + query)).status, 422);
+  assert.equal((await fetch(base + "?ids=1,3")).status, 404);
+  await db.exec("update commentary_jobs set attempts=5,lease=null");
+  assert.equal((await (await fetch(base + "/2")).json()).pending, false);
 });
 
 test("queue exposes exhausted attempts without counting a live final lease as failed", async (t) => {
@@ -59,4 +87,25 @@ test("queue exposes exhausted attempts without counting a live final lease as fa
   assert.equal(done.p95_ms, 125);
   assert.equal(done.max_ms, 125);
   assert.equal(done.oldest_seconds, null);
+});
+
+test("a model outage backs off without losing a committed delivery", async (t) => {
+  const db = await localDatabase();
+  t.after(() => db.close());
+  await writeBall(db, 0);
+  const down = async () => {
+    throw Error("unavailable");
+  };
+  assert.equal(await processOne(db, down), "rejected");
+  assert.equal(await processOne(db, down), "idle");
+  assert.equal((await db.query("select seq from commentary")).rows.length, 0);
+  await db.exec("update commentary_jobs set available_at=now()");
+  assert.equal(
+    await processOne(db, async () => ({
+      seq: 1,
+      line: "Bowler 1 to Batter 1, a dot ball.",
+    })),
+    "stored",
+  );
+  assert.equal(await processOne(db, down), "idle");
 });

@@ -4,7 +4,7 @@ import { selectHighlights, summarizeOne } from "./summary.js";
 import { history } from "./history.js";
 import { localDatabase } from "./database.js";
 import { writeBall } from "./store.js";
-import { generate } from "./cricket.js";
+import { generate, deliver, innings } from "./cricket.js";
 test("model selection fixture: three verified facts on a one-wide chase survive rollover", async (t) => {
   const db = await localDatabase();
   t.after(() => db.close());
@@ -37,4 +37,30 @@ test("model selection fixture: three verified facts on a one-wide chase survive 
     { seq: 11, text: "Overs played: 0.0." },
     { seq: 11, text: "Extras: 1." },
   ]);
+});
+
+test("two fours by the same batter offer just one boundary headline", async () => {
+  const first = deliver(innings(1, 8), 4);
+  const second = deliver(first.score, 4);
+  const h = {
+    seq: 2,
+    score: second.score,
+    plays: [first, second].map((ball, i) => ({
+      seq: i + 1,
+      value: 4 as const,
+      over: ball.over,
+      ordinal: ball.ordinal,
+      completed: ball.completedRuns,
+      batter: ball.batter,
+      runs: ball.runs,
+    })),
+  };
+  await assert.rejects(
+    selectHighlights(h, async () => ({ seq: 2, choices: [0, 3, 4] })),
+  );
+  const selected = await selectHighlights(h, async () => ({
+    seq: 2,
+    choices: [0, 1, 3],
+  }));
+  assert.equal(selected[2]?.seq, 1);
 });

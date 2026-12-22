@@ -1,3 +1,4 @@
+import { battingCard } from "../src/card";
 import { pulse, label, type Play } from "../src/pulse";
 import { saved } from "./storage";
 import { summarize } from "../src/catchup";
@@ -15,6 +16,7 @@ import {
   type Score,
 } from "../src/cricket";
 const snapshot = z.object({
+  savedAt: z.int().positive().optional(),
   id: z.literal("demo"),
   seq: z.int().nonnegative(),
   score: scoreSchema,
@@ -48,6 +50,12 @@ function viewOf(s: Score, seq: number, plays: Play[], totals: number[]) {
   const outcome = result(s);
   const over = Math.floor(s.legal / 6) + (s.ordinal ? 2 : 1);
   return {
+    state: s,
+    card: battingCard(
+      s,
+      plays,
+      complete && plays.every((p) => p.batter !== undefined),
+    ),
     game: s.game,
     over: finished ? 0 : over,
     number: s.innings,
@@ -113,6 +121,7 @@ const historySchema = z.object({
       value: outcome,
       over: z.int(),
       ordinal: z.int(),
+      batter: z.int().min(0).max(10),
       completed: z.int().nullable(),
     }),
   ),
@@ -185,8 +194,12 @@ export function useGame(saver: boolean) {
           const cached = await saved().catch(() => warn(true));
           if (stopped) return;
           const stored = snapshot.safeParse(cached);
-          if (!state && stored.success && trustCache)
+          if (!state && stored.success && trustCache) {
             show(viewOf(stored.data.score, stored.data.seq, [], []));
+            const last = stored.data.savedAt ?? 0;
+            update((s) => ({ ...s, last }));
+            set("Offline · Checking saved score");
+          }
           const response = await fetch("/api/matches/demo/snapshot", {
             cache: "no-store",
             signal: AbortSignal.timeout(8000),
@@ -299,6 +312,7 @@ export function useGame(saver: boolean) {
               {
                 seq: b.seq,
                 value: b.value,
+                batter: ball.batter,
                 ordinal: ball.ordinal,
                 over: ball.over,
               },
@@ -338,8 +352,24 @@ export function useGame(saver: boolean) {
         retry();
       }
     }
+    function lost() {
+      set("Offline · Reconnecting");
+      ws?.close();
+    }
+    function resume() {
+      if (
+        document.visibilityState === "visible" &&
+        ws?.readyState === WebSocket.OPEN
+      ) {
+        set("Syncing");
+      }
+    }
+    window.addEventListener("offline", lost);
+    document.addEventListener("visibilitychange", resume);
     void connect();
     return () => {
+      window.removeEventListener("offline", lost);
+      document.removeEventListener("visibilitychange", resume);
       stopped = true;
       clearTimeout(timer);
       ws?.close();

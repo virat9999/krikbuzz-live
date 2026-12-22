@@ -19,7 +19,43 @@ export function Profile({
   if (fan)
     return (
       <p>
-        {fan.user.name} <button onClick={() => change()}>Sign out</button>
+        {fan.user.name}{" "}
+        <button disabled={busy} onClick={() => change()}>
+          Sign out
+        </button>
+        <button
+          disabled={busy}
+          onClick={async () => {
+            if (
+              !window.confirm(
+                "Sign out on all devices? Wicket alert subscriptions will stay active.",
+              )
+            )
+              return;
+            set(true);
+            try {
+              const result = await fetch("/api/auth/revoke", {
+                method: "POST",
+                headers: { Authorization: "Bearer " + fan.token },
+                signal: AbortSignal.timeout(8000),
+              });
+              if (result.status === 204) {
+                say("Signed out on all devices.");
+                change();
+              } else if (result.status === 401) {
+                say("Sign in again to end other sessions.");
+                change();
+              } else say("Could not end other sessions. Try again.");
+            } catch {
+              say("Unable to confirm sign-out. Check your connection.");
+            } finally {
+              set(false);
+            }
+          }}
+        >
+          Sign out everywhere
+        </button>
+        {notice && <span role="status">{notice}</span>}
       </p>
     );
   return (
@@ -59,7 +95,7 @@ export function Profile({
       {register && (
         <label>
           Display name
-          <input name="name" maxLength={48} required />
+          <input autoComplete="nickname" name="name" maxLength={48} required />
         </label>
       )}
       <label>
@@ -141,10 +177,12 @@ export function Picks({
       window.removeEventListener("match-update", load);
     };
   }, [game, standings, enabled]);
+  const [picked, pick] = useState("");
+  const market = [game, innings, over].join("/");
   const [version, bump] = useState(0);
   useEffect(() => say(""), [game, innings, over]);
   async function submit(bucket: string) {
-    if (!fan || busy || !enabled) return;
+    if (!fan || busy || !enabled || picked === market) return;
     set(true);
     try {
       const response = await fetch("/api/matches/demo/predictions", {
@@ -155,7 +193,10 @@ export function Picks({
         },
         body: JSON.stringify({ game, innings, over, bucket }),
       });
-      if (response.ok) bump((v) => v + 1);
+      if (response.ok) {
+        pick(market);
+        bump((v) => v + 1);
+      }
       say(
         response.ok
           ? ""
@@ -177,14 +218,19 @@ export function Picks({
         {["0-5", "6-10", "11+"].map((n) => (
           <button
             key={n}
-            disabled={!enabled || !fan || busy}
+            disabled={!enabled || !fan || busy || picked === market}
             onClick={() => submit(n)}
           >
             {n}
           </button>
         ))}
       </div>
-      {!fan && <button onClick={profile}>Sign in to predict</button>}
+      {!fan && (
+        <button className="primary" onClick={profile}>
+          Sign in to predict
+        </button>
+      )}
+      <p className="rules">Exact +10 · Adjacent +3 · Miss 0</p>
       <p role="status">{message}</p>
       {fan && (
         <Form
@@ -203,8 +249,8 @@ export function Picks({
               ? "Loading"
               : rows.length
                 ? rows.map((r, i) => (
-                    <p key={i}>
-                      #{r.rank} {r.name} · {r.points} pts
+                    <p className="pair" key={i}>
+                      #{r.rank} {r.name} <b>{r.points} pts</b>
                     </p>
                   ))
                 : "No settled picks yet."}

@@ -24,7 +24,12 @@ export async function selectHighlights(
           (p.value === "wicket"
             ? " was dismissed."
             : " scored " + p.value + " runs."),
-      })),
+      }))
+      // Multiple boundaries from one batter can otherwise produce identical headlines.
+      .filter(
+        (item, index, items) =>
+          items.findIndex((other) => other.text === item.text) === index,
+      ),
   ];
   const schema = z.strictObject({
     seq: z.literal(seq),

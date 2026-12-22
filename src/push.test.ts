@@ -71,6 +71,22 @@ test("fixture push: endpoint restrictions, deduplication, revocation and expirat
     0,
   );
   await wicket(3);
+  const refused = async () => {
+    throw { statusCode: 503 };
+  };
+  assert(await sendOne(db, key, refused));
+  assert.equal(await sendOne(db, key, sender), false);
+  await db.exec("update push_deliveries set retry_after=now()");
+  assert(await sendOne(db, key, sender));
+  assert.equal(sent.length, 2);
+  assert.equal(await sendOne(db, key, sender), false);
+  await wicket(4);
+  await sendOne(db, key, refused);
+  await db.exec("update push_deliveries set retry_after=now()");
+  await sendOne(db, key, refused);
+  await db.exec("update push_deliveries set retry_after=now()");
+  assert.equal(await sendOne(db, key, sender), false);
+  await wicket(5);
   await sendOne(db, key, async () => {
     throw { statusCode: 410 };
   });

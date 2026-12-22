@@ -13,6 +13,7 @@ export const versions = [
   "0009_limits",
   "0010_chat_links",
   "0011_push_expiry",
+  "0012_push_retry",
 ] as const;
 export function migrationText(version: (typeof versions)[number]) {
   return readFileSync("sql/" + version + ".sql", "utf8").replaceAll(

@@ -1,3 +1,4 @@
+import { Board, Scorecard, Icon } from "./Match";
 import { Alerts } from "./Alerts";
 import { Timeline } from "./Timeline";
 import { Chat, Commentary } from "./Community";
@@ -5,9 +6,6 @@ import { Profile, Picks, type Fan } from "./Fan";
 import { Ask } from "./Ask";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
 import "./style.css";
 import { restore, useGame } from "./useGame";
 const tabs = ["Live", "Match", "Predict", "Chat", "Ask"];
@@ -37,12 +35,21 @@ function App() {
   const [issue, error] = useState("");
   const f = frozen ?? live;
   const request = React.useRef(0);
+  function openProfile() {
+    open("Profile");
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>("[name=email]")?.focus(),
+    );
+  }
   async function seek(id: number) {
     const n = ++request.current;
     error("");
     try {
       const past = await restore(id);
-      if (request.current === n) freeze(past);
+      if (request.current === n) {
+        freeze(past);
+        window.scrollTo(0, 0);
+      }
     } catch {
       if (request.current === n) error("Delivery unavailable");
     }
@@ -50,10 +57,15 @@ function App() {
 
   if (!f)
     return (
-      <div className="shell">
+      <div className="shell" data-theme={theme}>
         <main>
           <h1>Krikbuzz Live</h1>
           <p role="status">{status}</p>
+          <div aria-hidden="true" className="loadingScore">
+            <i />
+            <i />
+            <i />
+          </div>
           <button onClick={() => location.reload()}>Retry</button>
         </main>
       </div>
@@ -63,6 +75,7 @@ function App() {
       className="shell"
       data-theme={theme}
       data-tab={tab}
+      data-saving={saving}
       onKeyDown={(e) => {
         if (e.key === "Escape" && panel && !e.defaultPrevented) {
           activeTool.current?.focus();
@@ -72,14 +85,26 @@ function App() {
     >
       <header>
         <strong className="flex items-center gap-2">
-          <svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M3 4h6v24H3zm8 12L21 4h7L18 16l10 12h-7z"
-            />
-          </svg>
-          Krikbuzz Live
+          <img src="/mark.svg" width="36" height="36" alt="" />
+          Krikbuzz <em>Live</em>
         </strong>
+        <nav aria-label="Match sections">
+          {tabs.map((name, i) => (
+            <button
+              key={name}
+              aria-current={tab === name ? "page" : undefined}
+              onClick={() => {
+                set(name);
+                window.scrollTo(0, 0);
+              }}
+              accessKey={String(i + 1)}
+              aria-keyshortcuts={"Alt+Shift+" + (i + 1)}
+            >
+              <Icon index={i} />
+              {name}
+            </button>
+          ))}
+        </nav>
         <select
           aria-label="Colour theme"
           value={theme}
@@ -98,26 +123,33 @@ function App() {
         </select>
       </header>
       <main>
-        <div className="flex justify-between items-center flex-wrap">
-          <b>DEMO · T20</b>
-          <span className="sample" role="status">
+        <div className="context pair">
+          <b>Simulated T20 · Game {f.game}</b>
+          <span
+            className="sample"
+            data-online={status === "Connected"}
+            role="status"
+          >
             {status}
           </span>
         </div>
-        <nav aria-label="Match sections">
-          {tabs.map((name, i) => (
-            <button
-              key={name}
-              aria-current={tab === name ? "page" : undefined}
-              onClick={() => set(name)}
-              accessKey={String(i + 1)}
-              aria-keyshortcuts={"Alt+Shift+" + (i + 1)}
-            >
-              {name}
-            </button>
-          ))}
-        </nav>
 
+        {tab !== "Live" && (
+          <div className="compact">
+            <span>
+              {f.teams[0]} · {f.score} ({f.time} ov)
+            </span>
+            <span>{f.equation}</span>
+          </div>
+        )}
+        {status.startsWith("Offline") && (
+          <p role="status">
+            Last known score ·{" "}
+            {stats.last
+              ? new Date(stats.last).toLocaleString()
+              : "Time unavailable"}
+          </p>
+        )}
         {storageError && (
           <p>Local storage unavailable. Recovery may be incomplete.</p>
         )}
@@ -128,6 +160,7 @@ function App() {
             onClick={() => {
               request.current++;
               freeze(undefined);
+              window.scrollTo(0, 0);
             }}
           >
             Replay #{frozen.seq} · Return to Live (
@@ -135,7 +168,7 @@ function App() {
           </button>
         )}
         {missed.length > 0 && (
-          <section>
+          <section className="catchup">
             <h2>While you were away</h2>
             {missed.map((g) => (
               <div key={g.game + "-" + g.innings}>
@@ -160,15 +193,20 @@ function App() {
                   {f.phase} · {f.runs} runs across {f.legal} recent legal balls
                   and extras
                 </p>
-                {f.partnership !== null && (
-                  <p>Runs since last wicket or start: {f.partnership}</p>
-                )}
-                <p>Runs by completed over</p>
+                {f.partnership !== null && <p>Partnership · {f.partnership}</p>}
+                <Row a="Wickets" b={f.state.wickets} />
+                <Row a="Extras" b={f.state.extras} />
+                <h3>Runs by completed over</h3>
+                {!f.overs.length && <p>No completed overs loaded</p>}
                 <div className="bars">
                   {f.overs.map((runs, i) => (
                     <div key={i}>
                       <b>{runs}</b>
-                      <div style={{ height: runs * 5 }} />
+                      <div
+                        style={{
+                          height: (runs * 96) / Math.max(1, ...f.overs),
+                        }}
+                      />
                       Ov {f.start + i}
                     </div>
                   ))}
@@ -177,70 +215,104 @@ function App() {
             )}
             <section>
               <h2>Run rates</h2>
-              <Row a="Target" b={f.target} />
-              <Row a="Required rate" b={f.required} />
-              <Row a="Current rate" b={f.rate} />
+              {f.target !== "—" && <Row a="Target" b={f.target} />}
+              {f.required !== "—" && <Row a="Required rate" b={f.required} />}
+              {f.rate !== "—" ? (
+                <Row a="Current rate" b={f.rate} />
+              ) : (
+                <p>Waiting for a legal ball</p>
+              )}
             </section>
           </aside>
           <article>
-            <section className="score">
-              <div className="flex justify-between flex-wrap">
-                <b>{f.innings}</b>
-                <span>Target {f.target}</span>
-              </div>
-              <h1>{f.teams[0]}</h1>
-              <div className="flex items-center gap-4 flex-wrap">
-                <strong aria-live="polite">{f.score}</strong>
-                <span>
-                  {f.time} overs
-                  <br />
-                  CRR {f.rate}
-                </span>
-              </div>
-              <p>{f.equation}</p>
-              <div>
-                {f.teams[1]} · {f.opponent}
-              </div>
-            </section>
+            <Board f={f} />
             <section>
-              <h2>Recent balls</h2>
+              <div className="pair recentHeading">
+                <h2>Recent balls</h2>
+                <span>{f.balls.length ? "Select to replay" : ""}</span>
+              </div>
+              {!f.balls.length && <p>No deliveries loaded</p>}
               <div className="balls">
                 {f.balls.map((ball, i) => (
-                  <React.Fragment key={i}>
+                  <React.Fragment key={f.seq - f.balls.length + i}>
                     {f.breaks.includes(i) && (
                       <span aria-label="End of over">|</span>
                     )}
-                    <b data-run={ball}>{ball}</b>
+                    <button
+                      type="button"
+                      data-run={ball}
+                      title={
+                        "Replay delivery #" + (f.seq - f.balls.length + i + 1)
+                      }
+                      aria-label={
+                        "Replay delivery " +
+                        (f.seq - f.balls.length + i + 1) +
+                        ", " +
+                        ball
+                      }
+                      onClick={() => seek(f.seq - f.balls.length + i + 1)}
+                    >
+                      {ball}
+                    </button>
                   </React.Fragment>
                 ))}
               </div>
-              <Row a="Batting" b="Runs (balls)" />
+              <div className="batLine batHead">
+                <span>Batting</span>
+                <span>Runs (balls)</span>
+                <abbr title="Runs per 100 balls">SR</abbr>
+              </div>
               {f.batters.map(([name, r, b]) => (
-                <Row key={name} a={name} b={r + " (" + b + ")"} />
+                <div className="batLine" key={name}>
+                  <span>{String(name).replace(" *", " · Striker")}</span>
+                  <strong>
+                    {r} ({b})
+                  </strong>
+                  <span>
+                    {Number(b)
+                      ? ((100 * Number(r)) / Number(b)).toFixed(1)
+                      : "—"}
+                  </span>
+                </div>
               ))}
-              <Row a={f.bowler} b={f.figures} />
+              <Row
+                a={
+                  f.bowler +
+                  (f.batters.length ? " · Bowling" : " · Final figures")
+                }
+                b={f.figures}
+              />
             </section>
+            {tab === "Match" && <Scorecard f={f} />}
             <section>
-              <h2>Latest delivery</h2>
+              <h2>{frozen ? "Selected delivery" : "Latest delivery"}</h2>
               <p>{f.latest}</p>
               <Commentary seq={f.seq} saving={saving} />
             </section>
           </article>
           <div className="side">
             <section>
-              <h2>{tab === "Live" ? "Next prediction" : tab}</h2>
+              <h2>
+                {tab === "Ask"
+                  ? "Ask the Match"
+                  : tab === "Live"
+                    ? "Next prediction"
+                    : tab === "Match"
+                      ? "Time Machine"
+                      : tab}
+              </h2>
               {tab === "Live" || tab === "Predict" ? (
                 <>
-                  <p>{f.prompt}</p>
+                  <h3>{f.prompt}</h3>
                   {f.over > 0 && f.over <= 20 && (
                     <p>
-                      Closes on the first delivery, including a wide or no-ball.
+                      Locks on the first ball, including wides and no-balls.
                     </p>
                   )}
                   <Picks
                     key={fan?.user.name ?? "guest"}
                     fan={fan}
-                    profile={() => open("Profile")}
+                    profile={openProfile}
                     enabled={
                       !frozen &&
                       status === "Connected" &&
@@ -261,7 +333,7 @@ function App() {
                   key={fan?.user.name ?? "guest"}
                   fan={fan}
                   status={status}
-                  profile={() => open("Profile")}
+                  profile={openProfile}
                 />
               ) : tab === "Ask" ? (
                 <Ask seek={seek} seq={f.seq} />
@@ -287,9 +359,21 @@ function App() {
                     </label>
                     <button>Replay</button>
                   </form>
+                  <button
+                    className="jump"
+                    onClick={() => {
+                      const card = document.getElementById("scorecard");
+                      card?.focus({ preventScroll: true });
+                      card?.scrollIntoView();
+                    }}
+                  >
+                    View scorecard ↓
+                  </button>
                   <Row a="Game" b={f.game} />
                   <Row a="Delivery sequence" b={f.seq} />
                   <Timeline
+                    selected={frozen?.seq}
+                    saving={saving}
                     plays={f.plays}
                     game={f.game}
                     innings={f.number}
@@ -300,7 +384,11 @@ function App() {
             </section>
             <section>
               <h2>Match tools</h2>
-              <button aria-pressed={saving} onClick={() => save(!saving)}>
+              <button
+                title="Defer charts and older commentary while keeping every score update"
+                aria-pressed={saving}
+                onClick={() => save(!saving)}
+              >
                 Data Saver · {saving ? "On" : "Off"}
               </button>
               {["Profile", "Diagnostics", "Keyboard shortcuts"].map((n) => (

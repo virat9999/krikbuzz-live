@@ -41,6 +41,7 @@ export function Chat({
   const [loading, load] = useState(false);
   const [oldest, end] = useState(false);
   const follow = useRef(true);
+  const [paused, pause] = useState(false);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
   const [items, show] = useState<Message[]>([]),
     [available, enable] = useState(false),
@@ -54,6 +55,7 @@ export function Chat({
     follow.current =
       earlier.length === 0 &&
       box.scrollHeight - box.clientHeight - box.scrollTop <= 4;
+    pause(!follow.current);
     const top = box.getBoundingClientRect().top;
     const first = Array.from(box.children).find(
       (row) => row.getBoundingClientRect().bottom > top,
@@ -131,11 +133,14 @@ export function Chat({
           Load older messages
         </button>
       )}
-      {earlier.length > 0 && (
+      {(paused || earlier.length > 0) && (
         <button
           disabled={loading}
           onClick={() => {
             follow.current = true;
+            pause(false);
+            if (list.current)
+              list.current.scrollTop = list.current.scrollHeight;
             archive([]);
             end(false);
           }}
@@ -154,8 +159,10 @@ export function Chat({
           visible.map((m) => (
             <div key={m.id} id={"chat-" + m.id}>
               <p>
-                <strong>{m.name}</strong> ·{" "}
-                {new Date(m.sent_at).toLocaleTimeString()}
+                <strong>{m.name}</strong>{" "}
+                <time dateTime={m.sent_at}>
+                  {new Date(m.sent_at).toLocaleTimeString()}
+                </time>
                 <br />
                 {m.reply_id && <span>Reply to #{m.reply_id} · </span>}
                 {m.text}
@@ -183,7 +190,9 @@ export function Chat({
       {!available ? (
         <p>Moderation unavailable. Posting is paused.</p>
       ) : !fan ? (
-        <button onClick={profile}>Sign in to chat</button>
+        <button className="primary" onClick={profile}>
+          Sign in to chat
+        </button>
       ) : (
         <form
           onSubmit={async (e) => {
@@ -283,6 +292,7 @@ export function Commentary({ seq, saving }: { seq: number; saving: boolean }) {
     seq: number;
     line: string | null;
     configured: boolean;
+    pending: boolean;
   }>();
   useEffect(() => {
     if (!seq || saving) return;
@@ -299,14 +309,21 @@ export function Commentary({ seq, saving }: { seq: number; saving: boolean }) {
             seq: z.literal(seq),
             line: z.string().nullable(),
             configured: z.boolean(),
+            pending: z.boolean(),
           })
           .parse(await r.json());
         if (c.signal.aborted) return;
         show(data);
-        if (!data.line && data.configured)
+        if (!data.line && data.configured && data.pending)
           timer = window.setTimeout(read, 1500);
       } catch {
-        if (!c.signal.aborted) show(undefined);
+        if (!c.signal.aborted)
+          show({
+            seq,
+            line: "Commentary unavailable",
+            configured: false,
+            pending: false,
+          });
       }
     }
     void read();
@@ -320,7 +337,7 @@ export function Commentary({ seq, saving }: { seq: number; saving: boolean }) {
     <p>
       {record?.seq === seq
         ? (record.line ??
-          (record.configured
+          (record.configured && record.pending
             ? "Commentary pending"
             : "AI commentary unavailable"))
         : null}

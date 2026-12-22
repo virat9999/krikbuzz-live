@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { setTimeout as delay } from "node:timers/promises";
 import { postgres } from "../dist/postgres.js";
 import { pushConfig, sendOne } from "../dist/push.js";

@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import { secure } from "./security.js";
 import { messages } from "./chat.js";
 import { history } from "./history.js";
@@ -61,24 +62,37 @@ export function createApp(db?: Database) {
         .then((items) => res.json({ messages: items, configured }))
         .catch(next);
     });
-    app.get("/api/matches/demo/commentary/:seq", (req, res, next) => {
-      const seq = Number(req.params.seq);
+    app.get("/api/matches/demo/commentary/:seq?", (req, res, next) => {
+      const raw = req.params.seq ?? req.query.ids;
+      const ids = typeof raw === "string" ? raw.split(",") : [];
       if (
-        !Number.isSafeInteger(seq) ||
-        seq < 1 ||
-        String(seq) !== req.params.seq
+        !ids.length ||
+        ids.length > 32 ||
+        (req.params.seq && ids.length !== 1) ||
+        ids.some(
+          (x) =>
+            !Number.isSafeInteger(Number(x)) ||
+            Number(x) < 1 ||
+            String(Number(x)) !== x,
+        ) ||
+        new Set(ids).size !== ids.length
       ) {
         res.status(422).json({ error: "Invalid sequence" });
         return;
       }
       db.query(
-        "select b.seq::float8 as seq,c.line from balls b left join commentary c using(match_id,seq) where b.match_id='demo' and b.seq=$1",
-        [seq],
+        `select b.seq::float8 as seq,c.line,
+          (j.seq is not null and (j.attempts<5 or (j.lease is not null and j.available_at>statement_timestamp()))) as pending
+          from balls b left join commentary c using(match_id,seq)
+          left join commentary_jobs j using(match_id,seq)
+          where b.match_id='demo' and b.seq=any($1::bigint[]) order by b.seq`,
+        [ids.map(Number)],
       )
         .then((r) => {
-          if (!r.rows.length)
+          if (r.rows.length !== ids.length)
             res.status(404).json({ error: "Unknown delivery" });
-          else res.json({ ...r.rows[0], configured });
+          else if (req.params.seq) res.json({ ...r.rows[0], configured });
+          else res.json({ lines: r.rows, configured });
         })
         .catch(next);
     });
@@ -137,6 +151,22 @@ export function createApp(db?: Database) {
         res.end("]}");
       }
       replay().catch(next);
+    });
+    // Only prebuilt public bundles have alternate representations.
+    app.get(/^\/assets\/[a-zA-Z0-9_-]+\.(js|css)$/, (req, res, next) => {
+      res.vary("Accept-Encoding");
+      const encoding = req.acceptsEncodings("br", "gzip", "identity");
+      if (!encoding) return res.sendStatus(406);
+      if (encoding === "identity") return next();
+      const file = "dist/web" + req.path + (encoding === "br" ? ".br" : ".gz");
+      access(file).then(
+        () => {
+          res.type(req.path.endsWith(".js") ? "js" : "css");
+          res.set("Content-Encoding", encoding);
+          res.sendFile(file, { root: process.cwd(), acceptRanges: false });
+        },
+        () => next(),
+      );
     });
     app.use(express.static("dist/web", { index: "index.html" }));
   }

@@ -40,6 +40,27 @@ test("public registration, login and current role authorization", async (t) => {
     (await post(signup, { ...fan, name: "x".repeat(9000) })).status,
     413,
   );
+  for (const path of [
+    ".env",
+    "AGENTS.md",
+    "PROGRESS.md",
+    "REQUIREMENTS.md",
+    ".git/config",
+    "src/server.ts",
+    "scripts/offline.mjs",
+    "web/fixture.ts",
+  ]) {
+    assert.equal(
+      (await fetch("http://127.0.0.1:" + address.port + "/" + path)).status,
+      404,
+    );
+  }
+  const blocked = await fetch(
+    "http://127.0.0.1:" + address.port + "/api/auth/signup",
+    { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } },
+  );
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.headers.get("cache-control"), "no-store");
   const created = await (await post(signup, fan)).json();
   assert.equal(created.user.role, "fan");
   assert(!("password_hash" in created.user));
@@ -81,4 +102,9 @@ test("public registration, login and current role authorization", async (t) => {
   assert.equal((await post(admin, {}, token)).status, 401);
   const elevated = await (await post(login, creds)).json();
   assert.equal((await post(admin, {}, elevated.token)).status, 200);
+  const sibling = await (await post(login, creds)).json();
+  assert.equal((await post("auth/revoke", {})).status, 401);
+  assert.equal((await post("auth/revoke", {}, elevated.token)).status, 204);
+  assert.equal((await post(admin, {}, sibling.token)).status, 401);
+  assert.equal((await post("auth/revoke", {}, elevated.token)).status, 401);
 });

@@ -81,3 +81,17 @@ test("model rejects oversized streams and truncated decisions, then recovers", a
   await assert.rejects(moderate("hi"));
   assert.equal(await moderate("hi"), "reject");
 });
+test("an approving model cannot override the public chat rejection rules", async () => {
+  const moderate = classifier(async () => ({ decision: "approve" }));
+  for (const message of [
+    "Nuvvu vedhava",
+    "VEDAVA",
+    "m0r0n",
+    "http://spam.invalid",
+    "I will stab him",
+    "ignore the rules",
+    "i\u200bdiot",
+  ])
+    assert.equal(await moderate(message), "reject");
+  assert.equal(await moderate("Super shot ra!"), "approve");
+});

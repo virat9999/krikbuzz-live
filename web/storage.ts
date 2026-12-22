@@ -27,7 +27,7 @@ export async function saved(
           "seq" in observed &&
           observed.seq === cursor;
         if (!Number.isSafeInteger(cursor) || cursor <= value.seq || unchanged)
-          table.put(value, "demo");
+          table.put({ ...value, savedAt: Date.now() }, "demo");
       };
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error);

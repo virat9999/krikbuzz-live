@@ -28,6 +28,23 @@ export function mutations(app: express.Express, db: Database) {
   const generate = configuredModel();
   const moderate = generate ? classifier(generate) : undefined;
   app.use("/api", express.json({ limit: "8kb", inflate: false }));
+  app.post("/api/auth/revoke", (req, res, next) => {
+    auth
+      .current(req.headers.authorization)
+      .then(async (user) => {
+        if (!user) {
+          res.status(401).json({ error: "Sign in required" });
+          return;
+        }
+        // A stale revocation must never invalidate a later session generation.
+        await db.query(
+          "update users set token_version=token_version+1 where id=$1 and token_version=$2",
+          [user.id, user.version],
+        );
+        res.status(204).end();
+      })
+      .catch(next);
+  });
   const push = pushConfig();
   app.get("/api/push/key", (_, res) => {
     res.json({ publicKey: push?.publicKey ?? null });

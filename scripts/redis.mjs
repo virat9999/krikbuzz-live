@@ -30,7 +30,7 @@ export function subscribe(wake) {
     .connect()
     .then(() =>
       c.subscribe(channel, (message) => {
-        if (/^[1-9]\d{0,15}$/.test(message)) wake();
+        if (/^[1-9]\d{0,15}$/.test(message)) wake(Number(message));
       }),
     )
     .catch(() => console.warn("Using database reconciliation"));

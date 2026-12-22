@@ -102,10 +102,10 @@ export async function sendOne(db: Database, key: Buffer, send: Sender) {
 select s.id,b.match_id,b.seq,b.created_at+interval '1 minute' from balls b join push_subscriptions s on s.created_at<=b.created_at
 where b.match_id='demo' and b.payload->>'value'='wicket' and b.created_at>statement_timestamp()-interval '1 minute' on conflict do nothing`);
   const claim =
-    await db.query(`with next_job as (select subscription,match_id,seq from push_deliveries where claimed_at is null and expires_at>clock_timestamp() order by expires_at limit 1 for update skip locked)
-update push_deliveries d set claimed_at=clock_timestamp() from next_job j,push_subscriptions s
+    await db.query(`with next_job as (select subscription,match_id,seq from push_deliveries where claimed_at is null and attempts<2 and (retry_after is null or retry_after<=clock_timestamp()) and expires_at>clock_timestamp() order by expires_at limit 1 for update skip locked)
+update push_deliveries d set claimed_at=clock_timestamp(),attempts=d.attempts+1 from next_job j,push_subscriptions s
 where d.subscription=j.subscription and d.seq=j.seq and d.match_id=j.match_id and s.id=d.subscription
-returning d.seq::float8 as seq,d.match_id,s.id,s.sealed`);
+returning d.seq::float8 as seq,d.match_id,d.attempts,s.id,s.sealed`);
   if (!claim.rows.length) return false;
   const job = z
     .object({
@@ -113,6 +113,7 @@ returning d.seq::float8 as seq,d.match_id,s.id,s.sealed`);
       match_id: z.literal("demo"),
       id: z.string(),
       sealed: z.string(),
+      attempts: z.int().min(1).max(2),
     })
     .parse(claim.rows[0]);
   let status = "failed";
@@ -131,6 +132,29 @@ returning d.seq::float8 as seq,d.match_id,s.id,s.sealed`);
     );
     status = "sent";
   } catch (e) {
+    // Retry an explicit temporary refusal once. A timeout may mean delivery
+    // succeeded. Never repeat an ambiguous send or override Retry-After.
+    if (
+      job.attempts === 1 &&
+      e &&
+      typeof e === "object" &&
+      "statusCode" in e &&
+      e.statusCode === 503 &&
+      !(
+        "headers" in e &&
+        e.headers &&
+        typeof e.headers === "object" &&
+        Object.keys(e.headers).some(
+          (name) => name.toLowerCase() === "retry-after",
+        )
+      )
+    ) {
+      const queued = await db.query(
+        "update push_deliveries set claimed_at=null,retry_after=clock_timestamp()+interval '10 seconds' where subscription=$1 and match_id='demo' and seq=$2 and expires_at>clock_timestamp()+interval '15 seconds' and exists(select 1 from push_subscriptions where id=$1 and sealed=$3) returning seq",
+        [job.id, job.seq, job.sealed],
+      );
+      if (queued.rows.length) return true;
+    }
     if (
       e &&
       typeof e === "object" &&

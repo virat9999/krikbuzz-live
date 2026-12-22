@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { snapshot } from "../dist/store.js";
+import { snapshot, writeBall } from "../dist/store.js";
 const rewind = process.argv.includes("--rewind-fixture");
 let seedFuture = rewind;
 const history = process.argv.includes("--history-fixture");
@@ -55,7 +55,16 @@ if (history) {
   );
   await insertHistory(60);
 }
-const { server, stop } = liveServer(db);
+// Freeze the restore target so a tick between DOM capture and Edge exit
+// cannot change IndexedDB. The separate outage test keeps the writer live.
+const restoreSeq = 7;
+if (rewind) {
+  for (let seq = 0; seq < restoreSeq - 1; seq++) {
+    await db.exec("update matches set next_due_at=now() where id='demo'");
+    assert(await writeBall(db, seq));
+  }
+}
+const { server, stop } = liveServer(db, !rewind);
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 let online = true;
@@ -175,10 +184,10 @@ setTimeout(async()=>{
  const saver=button("Data Saver");saver.click();await pause(100)
  const saved=saver.getAttribute("aria-pressed")==="true"
  const select=doc.querySelector("select")
- let checks=0;const failures=[]
+ saver.click();await pause(100);let checks=0;const failures=[]
  for(const theme of ["light","dark"]){
  select.value=theme;select.dispatchEvent(new Event("change",{bubbles:true}));await pause(100)
- for(const width of [1280,320,360]){
+ for(const width of [320,360,390,430,768,1024,1440,1920]){
  frame.width=width;await pause(100)
  for(const tab of doc.querySelectorAll("nav button")){
  tab.click();await pause(65);checks++
@@ -186,6 +195,23 @@ setTimeout(async()=>{
  }
  }
  }
+ frame.width=390;button("Match").click();await pause(150)
+ const choice=doc.querySelector(".timeline button")
+ if(choice){
+ const id=choice.textContent.match(/#([0-9]+)/)?.[1]
+ choice.click();await pause(500)
+ const replay=doc.querySelector(".back")
+ if(!replay?.textContent.startsWith("Replay #"+id+" "))failures.push("select replay")
+ await pause(3000)
+ if(!/[1-9][0-9]* newer/.test(replay?.textContent??"")||!replay.textContent.startsWith("Replay #"+id+" "))failures.push("live cursor during replay")
+ replay?.click();await pause(200)
+ if(doc.querySelector(".back"))failures.push("return to live")
+ }else failures.push("missing delivery")
+ button("Ask").click();await pause(200)
+ button("Top scorer").click();await pause(600)
+ const pinned=doc.querySelector(".answer")?.textContent
+ button("Wickets").click();await pause(600)
+ if(!pinned||doc.querySelector(".previous .answer")?.textContent!==pinned||!doc.querySelector(".answer")?.textContent.includes("Wickets"))failures.push("question history")
  document.title=JSON.stringify({returned,saved,checks,failures})
 },2500)</script>`);
       return;
@@ -234,7 +260,7 @@ document.title=JSON.stringify({fits:fits&&doc.documentElement.scrollWidth<=doc.d
       return;
     }
     res.end(
-      `<body style="margin:0"><iframe width="${online ? 1280 : 360}" height="900" src="/"></iframe><img hidden src="/delay"><script>let timeline=false;setTimeout(()=>document.querySelector("iframe").contentDocument.querySelectorAll("nav button")[1]?.click(),950);setTimeout(()=>{let doc=document.querySelector("iframe").contentDocument;timeline=doc.body.innerText.includes("Innings timeline")&&doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;doc.querySelectorAll("nav button")[3]?.click()},1550);setTimeout(async()=>{const doc=document.querySelector("iframe").contentDocument;const cache=await caches.open((await caches.keys())[0]);const cursor=await new Promise(ok=>{const open=indexedDB.open("krikbuzz");open.onsuccess=()=>{const r=open.result.transaction("snapshots").objectStore("snapshots").get("demo");r.onsuccess=()=>ok(r.result?.seq)}});document.title=JSON.stringify({cursor,timeline,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth,chat:doc.body.innerText.includes("Posting is paused"),score:doc.querySelector(".score strong")?.textContent,overs:doc.querySelector(".score strong + span")?.textContent,status:doc.querySelector(".sample")?.textContent,api:(await cache.keys()).some(r=>r.url.includes("/api/"))})},${online ? 6100 : 2200})</script>`,
+      `<body style="margin:0"><iframe width="${online ? 1280 : 360}" height="900" src="/"></iframe><img hidden src="/delay"><script>let timeline=false;setTimeout(()=>document.querySelector("iframe").contentDocument.querySelectorAll("nav button")[1]?.click(),950);setTimeout(()=>{let doc=document.querySelector("iframe").contentDocument;timeline=doc.body.innerText.includes("Innings timeline")&&doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;doc.querySelectorAll("nav button")[3]?.click()},1550);setTimeout(async()=>{const doc=document.querySelector("iframe").contentDocument;const cache=await caches.open((await caches.keys())[0]);const cursor=await new Promise(ok=>{const open=indexedDB.open("krikbuzz");open.onsuccess=()=>{const r=open.result.transaction("snapshots").objectStore("snapshots").get("demo");r.onsuccess=()=>ok(r.result?.seq)}});document.title=JSON.stringify({cursor,timeline,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth,chat:doc.body.innerText.includes("Posting is paused"),score:doc.querySelector(".score strong")?.textContent,overs:doc.querySelector(".score strong + span")?.textContent,savedLabel:doc.body.innerText.includes("Last known score"),status:doc.querySelector(".sample")?.textContent,api:(await cache.keys()).some(r=>r.url.includes("/api/"))})},${online ? 6100 : 2200})</script>`,
     );
     return;
   }
@@ -249,7 +275,9 @@ document.title=JSON.stringify({fits:fits&&doc.documentElement.scrollWidth<=doc.d
             ? 10000
             : online
               ? access || voice || history
-                ? 9500
+                ? access
+                  ? 23500
+                  : 15000
                 : 6700
               : 2700,
     );
@@ -280,9 +308,11 @@ async function launch() {
       "--disable-background-networking",
       "--no-first-run",
       "--user-data-dir=" + profile,
-      "--window-size=1320,960",
+      access ? "--window-size=1960,960" : "--window-size=1320,960",
       "--dump-dom",
-      "--screenshot=dist/" +
+      "--screenshot=" +
+        join(process.cwd(), "dist") +
+        "/" +
         (recovery
           ? "recovery"
           : fixture
@@ -295,7 +325,8 @@ async function launch() {
         ".png",
       "http://127.0.0.1:" + probe.address().port + "/probe",
     ],
-    { windowsHide: true, timeout: outage ? 68000 : 22000 },
+    // The outage page waits 57s. Allow a cold Edge profile to start and exit.
+    { windowsHide: true, timeout: outage ? 90000 : 35000 },
   );
   const data = JSON.parse(
     stdout.match(/<title>(.*?)<\/title>/s)[1].replaceAll("&quot;", '"'),
@@ -323,7 +354,7 @@ async function launch() {
     assert(
       data.returned &&
         data.saved &&
-        data.checks === 30 &&
+        data.checks === 80 &&
         !data.failures.length,
     );
     return data;
@@ -355,9 +386,14 @@ try {
     if (seedFuture) {
       await launch();
       seedFuture = false;
+      // The browser confirms synchronization on a contiguous socket delivery.
+      await db.exec("update matches set next_due_at=now() where id='demo'");
+      server.once("upgrade", async () => {
+        assert(await writeBall(db, restoreSeq - 1));
+      });
     }
     const a = await launch();
-    if (rewind) assert(a.cursor > 0 && a.cursor < 9999999);
+    if (rewind) assert.equal(a.cursor, restoreSeq);
     assert.equal(a.status, "Connected");
     assert(a.score);
     assert(!a.overs.startsWith("0.0 "));
@@ -365,6 +401,7 @@ try {
     online = false;
     const b = await launch();
     assert.match(b.status, /Offline/);
+    assert.equal(b.savedLabel, true);
     assert.equal(b.cursor, a.cursor);
     assert.equal(b.score, a.score);
     assert.equal(b.overs, a.overs);

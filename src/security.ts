@@ -52,8 +52,15 @@ export function secure(app: Express) {
       "X-Frame-Options": "SAMEORIGIN",
     });
     if (expected) res.set("Strict-Transport-Security", "max-age=31536000");
-    if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
-    if (!accepts(req.headers.origin, req.headers.host, expected)) {
+    if (req.path.toLowerCase().startsWith("/api/"))
+      res.set("Cache-Control", "no-store");
+    const foreignWrite =
+      req.headers["sec-fetch-site"] === "cross-site" &&
+      !["GET", "HEAD", "OPTIONS"].includes(req.method);
+    if (
+      foreignWrite ||
+      !accepts(req.headers.origin, req.headers.host, expected)
+    ) {
       res.status(403).json({ error: "Invalid origin" });
       return;
     }

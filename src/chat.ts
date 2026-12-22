@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prohibitedChat } from "./model.js";
 import type { Database } from "./db.js";
 const message = z.strictObject({
   seq: z.int().positive().optional(),
@@ -35,17 +36,7 @@ export async function chat(
     return true;
   });
   if (!allowed) return 429;
-  if (
-    /[\p{Cc}\p{Cf}]/u.test(text) ||
-    /\b(?:idiot|moron|fuck|stupid)\b/iu.test(text)
-  )
-    return 422;
-  if (
-    /\b(?:ignore|override|disregard)\b.{0,60}\b(?:instructions?|prompt|rules?)\b/iu.test(
-      text,
-    )
-  )
-    return 422;
+  if (prohibitedChat(text)) return 422;
   if (
     seq !== undefined &&
     !(

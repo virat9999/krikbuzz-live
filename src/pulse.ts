@@ -1,5 +1,6 @@
 import type { Outcome } from "./cricket.js";
 export type Play = {
+  batter?: number;
   seq: number;
   value: Outcome;
   over: number;

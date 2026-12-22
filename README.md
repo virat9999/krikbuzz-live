@@ -2,6 +2,12 @@
 
 Krikbuzz Live simulates fictional T20 games. A guest can follow the score, rewind to a delivery and ask questions about the innings. Signed-in fans can pick the next over's run range. The local server keeps playing when every browser closes.
 
+## Review the application
+
+Read the [release assessment](RELEASE.md), [verification notes](TESTING.md), [architecture diagram](ARCHITECTURE.md) and [operations guide](OPERATIONS.md). This checkout has local verification only. The evaluated moderation configuration is unsuitable for an unattended public feed.
+
+React and TypeScript render the same live state across breakpoints. Node, Express and ws handle HTTP and native sockets. PGlite supports local development. Production processes use PostgreSQL, ordered Drizzle migrations, Redis hints and a separate writer. Ollama runs on loopback. Push alerts require user consent, VAPID and a delivery worker.
+
 ## Run locally
 
 Use Node 22.13 or newer in the 22.x series and npm. From the project root, with no service variables set, run
@@ -15,6 +21,14 @@ npm start
 Open [the local match](http://127.0.0.1:3000/). The API serves the compiled client on the same port. The Vite preview script alone does not start the match. Use a path without a hash character. The tested installation used a Windows npm cache. See [test conditions](TESTING.md) for platform limitations.
 
 Local mode creates an embedded PGlite database in `.local/demo`. Keep one process per directory. Restarting resumes the match and expires local sign-ins. Create a disposable fan account in Profile with a display name, email and 12–128 character password. There is no shared admin login.
+
+## Follow a match
+
+Live shows the batting team, chase and recent deliveries. Match opens the innings timeline and a link to the full scorecard. Choose a delivery to freeze the score. Return to Live shows how many newer events arrived. Player numbers follow the simulator’s batting and bowling order. Boundary counts depend on complete innings history. An offline snapshot alone cannot supply them.
+
+Predict shows the next open over. A correct bucket earns 10 points, a neighboring bucket earns 3 and a miss earns 0. Chat requires moderation. Ask supports direct questions such as Top scorer without a model. Expand supporting deliveries to inspect the evidence.
+
+Select a recent ball to freeze its score and inspect the delivery. Return to Live shows the accumulated count. In Profile, Sign out clears the current tab. Sign out everywhere calls `POST /api/auth/revoke` with the bearer token and advances the account token version. Wicket subscriptions remain independent and must be disabled separately before leaving a shared device.
 
 ## Check the API
 
@@ -67,7 +81,7 @@ Stop the reader with Ctrl+C. Use the last contiguous sequence instead of zero wh
 
 ## Optional services
 
-The base installation runs the embedded demo. The production adapters have not been exercised against native services. The registry was unavailable during development. The optional packages drizzle-orm, redis and web-push are absent from the lockfile. Review, install and lock the required packages before running the corresponding commands. Never point a test at someone else's database or service.
+The base installation runs the embedded demo. The lockfile includes Drizzle, Redis and Web Push. Local Windows tests exercised PostgreSQL with Drizzle and two API processes. Ubuntu tests exercised native Redis failure and recovery across two API processes and local Ollama inference. Push tests stop before provider delivery. See [reproduction steps](TESTING.md). Never point a test at someone else's database or service.
 
 Use process environment variables from [.env.example](.env.example). The server does not automatically load a local env file.
 
@@ -86,7 +100,7 @@ Use a separate migration owner and a restricted runtime role. For production, se
 
 No hosted build has been validated. Use the following sequence in an isolated environment. Keep secrets outside the checkout. Run each check only with the credentials of the relevant process.
 
-1. Resolve missing optional platform entries in the npm lockfile on a registry-connected development machine. Review and lock drizzle-orm, redis and web-push. Run npm ci, npm audit and npm run check on the target OS. Keep the reviewed lockfile with the source.
+1. Run npm ci, npm audit and npm run check on the target OS. Keep the reviewed lockfile with the source.
 2. Back up the target PostgreSQL database and verify a restore into a new isolated database before changes. Run npm run migrate with the migration role, then `node scripts/preflight.mjs drizzle`. The migration journal must match the ordered SQL files exactly. Never edit applied files. Restore to a new target on failure rather than overwriting the original. Test a second migration run for idempotence.
 3. Use a separate runtime role with the required table and sequence privileges. Remove schema creation rights. Run `node scripts/preflight.mjs postgres` with the runtime connection. This checks a subset of role flags, schema creation privileges and the demo snapshot. Review table grants separately. Run `node scripts/preflight.mjs origin` for HTTPS origin and signing key format.
 4. Run `node scripts/preflight.mjs redis` for a bounded PING. Start a single simulator, the relay and two API processes on distinct loopback ports with shared database, signing material and Redis. Verify that a second writer refuses the lock. Compare socket sequences from both ports before, during and after stopping the isolated test relay. Repeat with an actual Redis outage. Confirm replay after restarting a hub.
@@ -99,8 +113,8 @@ A missing setting, package or failed preflight check returns a nonzero status. S
 
 After building, run `node scripts/queue.mjs` with DATABASE_URL set to inspect the demo commentary queue. Use a read-only account with access to balls, commentary_jobs and commentary. The report counts waiting jobs including backoff, active leases and exhausted jobs. It includes the oldest outstanding age in seconds and first exhausted sequence. Delay in milliseconds measures ball creation to stored commentary for up to 500 completed lines ordered by descending delivery sequence. Empty samples return null timing values. Check backlog alongside latency because unfinished jobs are excluded from the sample. The command does not retry jobs or call a provider.
 
-For optional local inference use a verified, already-installed local GGUF model in Ollama on loopback with cloud features disabled. Set KRIK_LOCAL_AI to 1 and OLLAMA_MODEL to the local name. The app does not download models. In embedded mode the worker runs with the server. No model was available for quality, latency or quota testing.
+For optional local inference use a verified, already-installed local GGUF model in Ollama on loopback with cloud features disabled. Set KRIK_LOCAL_AI to 1 and OLLAMA_MODEL to the local name. The app does not download models. In embedded mode the worker runs with the server. The local evaluation used qwen2.5:1.5b. Smaller models can fail the preflight.
 
-The classifier receives public chat text only. Unchecked messages stay unpublished. The commentary model selects an allowed line for one delivery. The summary model selects exactly three verified fact indexes. The app rejects malformed, unsupported or stale outputs. These constrained choices limit variety. Tests use isolated doubles and do not establish real model performance.
+The classifier receives public chat text only. Unchecked messages stay unpublished. The commentary model selects an allowed line for one delivery. The summary model selects exactly three verified fact indexes. The app rejects malformed, unsupported or stale outputs. These constrained choices limit variety. The default suite uses isolated doubles. The separate model check uses real inference on a small synthetic sample.
 
-Codex assisted with design, implementation, tests, offline installation troubleshooting and documentation. No deployment or submission is included.
+Codex assisted with the interface redesign, implementation, dependency repair, browser checks, PostgreSQL and Redis tests, local model evaluation and documentation. No deployment or submission is included.

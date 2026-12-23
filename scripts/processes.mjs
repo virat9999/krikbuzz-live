@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -33,7 +33,14 @@ export async function verifyHubs(db, url, secret, redisBinary) {
   const children = [],
     sockets = [];
   try {
-    if (bus) await bus.start();
+    if (bus) {
+      await bus.start();
+      execFileSync(process.execPath, ["scripts/preflight.mjs", "redis"], {
+        env: { REDIS_URL: bus.url, SystemRoot: process.env.SystemRoot },
+        stdio: "inherit",
+        timeout: 12000,
+      });
+    }
     const streams = await Promise.all(
       [0, 1].map(async (index) => {
         const child = fork(new URL(import.meta.url), ["hub"], {

@@ -136,10 +136,6 @@ summary,
   background: currentColor;
   margin-right: 8px;
 }
-.compact {
-  font-weight: 700;
-  padding: 8px 0;
-}
 button,
 select,
 input {
@@ -452,9 +448,6 @@ thead {
   .shell {
     padding-bottom: 24px;
   }
-  .compact {
-    display: none;
-  }
   nav {
     position: static;
     background: transparent;
@@ -698,5 +691,77 @@ time {
   }
   #scorecard table {
     font-size: 13px;
+  }
+}
+
+.score {
+  margin-block: 10px 0;
+}
+.scoreTeams {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.score .opposition {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.score .opposition > span:last-child {
+  color: #c5d6e5;
+  font-size: 14px;
+}
+.score p {
+  margin-bottom: 0;
+}
+.latestPlay {
+  border-block: 1px solid var(--line);
+  padding-block: 8px;
+  margin-block: 16px;
+}
+.latestPlay .commentary {
+  min-block-size: 1lh;
+  font-size: 14px;
+  margin-block: 0;
+}
+.compact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  background: var(--s);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-top: 8px;
+}
+.compact b {
+  color: var(--a);
+}
+.layout[data-match-view="false"] .side {
+  order: -1;
+}
+@media (min-width: 760px) {
+  .scoreTeams {
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+  }
+  .score .opposition {
+    border-top: 0;
+    border-inline-start: 1px solid #3c5966;
+    align-content: center;
+    padding: 0 0 0 24px;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+  .layout[data-match-view="false"] {
+    grid-template-columns: minmax(0, 2fr) minmax(245px, 1fr);
+  }
+  .layout[data-match-view="false"] aside {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+    order: 1;
   }
 }

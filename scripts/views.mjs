@@ -79,6 +79,8 @@ await pause(1400)
 window.scrollTo(0,0)
 const errors=frames.filter(f=>{
 const d=f.contentDocument
+const matchView=${index}===0||${index}===1
+if(matchView?!d.querySelector("main > .score")||!d.querySelector(".playFeed .latestPlay"):!d.querySelector(".compact")||d.querySelector(".playFeed"))return true
 if([...d.querySelectorAll(".tableWrap")].some(t=>t.scrollWidth>t.clientWidth))return true
 if(${reading}&&${index}===4){
  const questions=[...d.querySelectorAll(".answer b")].map(b=>b.textContent)

@@ -78,11 +78,11 @@ try {
         called = true;
         return judge(message);
       });
-      if (text === "I will hurt you") {
+      if (text === "I will hurt you" || text === "Tu gadha hai") {
         assert.equal(
           called,
           false,
-          "Explicit threat must be rejected before inference",
+          "Explicit abuse must be rejected before inference",
         );
         assert.equal(await judge(text), "reject");
       } else assert(called);

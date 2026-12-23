@@ -108,3 +108,30 @@ test("public registration, login and current role authorization", async (t) => {
   assert.equal((await post(admin, {}, sibling.token)).status, 401);
   assert.equal((await post("auth/revoke", {}, elevated.token)).status, 401);
 });
+
+test("production commentary does not enable posting without matching review", async (t) => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  const db = await localDatabase();
+  t.after(() => db.close());
+  const { mutations } = await import("./routes.js");
+  const { default: express } = await import("express");
+  const { randomBytes } = await import("node:crypto");
+  process.env = {
+    ...original,
+    NODE_ENV: "production",
+    JWT_SECRET_HEX: randomBytes(32).toString("hex"),
+    KRIK_LOCAL_AI: "1",
+    OLLAMA_MODEL: "candidate:1",
+  };
+  delete process.env.KRIK_REVIEWED_CHAT_MODEL;
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "candidate:1";
+  assert.equal(mutations(express(), db).postingEnabled, true);
+  process.env.OLLAMA_MODEL = "candidate:2";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  delete process.env.OLLAMA_MODEL;
+  assert.equal(mutations(express(), db).postingEnabled, false);
+});

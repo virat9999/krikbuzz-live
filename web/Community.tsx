@@ -334,7 +334,7 @@ export function Commentary({ seq, saving }: { seq: number; saving: boolean }) {
   }, [seq, saving]);
   if (saving || !seq) return null;
   return (
-    <p>
+    <p className="commentary">
       {record?.seq === seq
         ? (record.line ??
           (record.configured && record.pending

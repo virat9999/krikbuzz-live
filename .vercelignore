@@ -1,0 +1,12 @@
+.local/
+dist/
+coverage/
+node_modules/
+*.log
+.env*
+*.pem
+*.key
+AGENTS.md
+PROGRESS.md
+REQUIREMENTS.md
+Krikbuzz_Live_Checkpoint_Audit.txt

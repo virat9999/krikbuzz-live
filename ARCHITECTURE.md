@@ -14,6 +14,8 @@ The production diagram and remaining target design below describe intended deplo
 
 ## Browser presentation and transport
 
+Live and Match keep the full scoreboard above the content. Predict, Chat and Ask retain a compact score and chase context while giving the workflow the main column. The recent-delivery section combines replay controls, latest commentary and batter figures. The replay cursor still pins the displayed score and evidence.
+
 Ask keeps up to ten answers in component memory with their original sequence and evidence. Leaving the view clears this history. The timeline requests commentary for up to 32 visible delivery IDs at once and joins by sequence. Data Saver skips these batch requests. The original single-delivery route remains available.
 
 One React tree owns the live connection across all layouts. The Match scorecard combines the current or frozen reducer state with batter indexes from the same innings. When history is incomplete, the browser omits boundary counts. The five destinations share one navigation control and use a self-hosted Inter Variable font. The build produces Brotli and gzip variants for JavaScript and CSS. Express negotiates these public assets using Accept-Encoding. The worker caches the normal URLs. API responses remain outside the asset cache.
@@ -112,3 +114,7 @@ The server rechecks role and token version on protected operations. Account-wide
 The browser stores the save time with the score. On resume a previously connected view waits for another verified delivery before indicating synchronization. The shell version covers the manifest, SVG and both PNG sizes. An offline cached score cannot authorize predictions.
 
 Migration 0012 adds a per-delivery attempt count and eligibility time. An explicit HTTP 503 without a provider retry directive permits a single delayed attempt while the subscription revision matches and time remains. Other failures are terminal for that delivery. An ambiguous network outcome or worker crash can lose a notification. No device delivery guarantee is implied.
+
+Production chat requires both a configured model and matching KRIK_REVIEWED_CHAT_MODEL approval. The same decision controls the posting capability and classifier availability. Read access and commentary remain independent. The comparison checks the configured name only. See README.md for model review steps.
+
+The browser build checks the configured output and permits only the expected shell, launcher icons, hashed bundles and font. The deployment smoke checks that private files and server code are inaccessible. These checks describe the local candidate. Existing deployments must be verified separately. Moderation applies targeted Unicode-aware rejection rules before model inference. Passing those rules alone never authorizes a post.

@@ -73,18 +73,26 @@ export function Board({ f }: { f: View }) {
         <b>{f.innings}</b>
         <span>{f.phase}</span>
       </div>
-      <h1>
-        <Team name={f.teams[0]!} />
-      </h1>
-      <div className="flex items-center gap-4 flex-wrap">
-        <strong aria-live="polite">{f.score}</strong>
-        <span>
-          {f.time} overs
-          <br />
-          {f.rate !== "—" && (
-            <abbr title="Current runs per over">CRR {f.rate}</abbr>
-          )}
-        </span>
+      <div className="scoreTeams">
+        <div className="battingTeam">
+          <h1>
+            <Team name={f.teams[0]!} />
+          </h1>
+          <div className="flex items-center gap-4 flex-wrap">
+            <strong aria-live="polite">{f.score}</strong>
+            <span>
+              {f.time} overs
+              <br />
+              {f.rate !== "—" && (
+                <abbr title="Current runs per over">CRR {f.rate}</abbr>
+              )}
+            </span>
+          </div>
+        </div>
+        <div className="opposition">
+          <Team name={f.teams[1]!} />
+          <span>{f.opponent}</span>
+        </div>
       </div>
       <div
         className="inningsTrack"
@@ -102,10 +110,6 @@ export function Board({ f }: { f: View }) {
         {f.target !== "—" && " · Target " + f.target}
         {f.required !== "—" && " · RRR " + f.required}
       </p>
-      <div className="pair opposition">
-        <Team name={f.teams[1]!} />
-        <span>{f.opponent}</span>
-      </div>
     </section>
   );
 }

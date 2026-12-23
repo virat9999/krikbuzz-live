@@ -34,6 +34,7 @@ function App() {
   const [frozen, freeze] = useState<typeof live>();
   const [issue, error] = useState("");
   const f = frozen ?? live;
+  const matchView = tab === "Live" || tab === "Match";
   const request = React.useRef(0);
   function openProfile() {
     open("Profile");
@@ -134,10 +135,10 @@ function App() {
           </span>
         </div>
 
-        {tab !== "Live" && (
+        {!matchView && (
           <div className="compact">
             <span>
-              {f.teams[0]} · {f.score} ({f.time} ov)
+              {f.teams[0]} <b>{f.score}</b> ({f.time} ov)
             </span>
             <span>{f.equation}</span>
           </div>
@@ -184,7 +185,8 @@ function App() {
             <button onClick={dismiss}>Dismiss</button>
           </section>
         )}
-        <div className="layout">
+        {matchView && <Board f={f} />}
+        <div className="layout" data-match-view={matchView}>
           <aside>
             {!saving && (
               <section>
@@ -224,72 +226,73 @@ function App() {
               )}
             </section>
           </aside>
-          <article>
-            <Board f={f} />
-            <section>
-              <div className="pair recentHeading">
-                <h2>Recent balls</h2>
-                <span>{f.balls.length ? "Select to replay" : ""}</span>
-              </div>
-              {!f.balls.length && <p>No deliveries loaded</p>}
-              <div className="balls">
-                {f.balls.map((ball, i) => (
-                  <React.Fragment key={f.seq - f.balls.length + i}>
-                    {f.breaks.includes(i) && (
-                      <span aria-label="End of over">|</span>
-                    )}
-                    <button
-                      type="button"
-                      data-run={ball}
-                      title={
-                        "Replay delivery #" + (f.seq - f.balls.length + i + 1)
-                      }
-                      aria-label={
-                        "Replay delivery " +
-                        (f.seq - f.balls.length + i + 1) +
-                        ", " +
-                        ball
-                      }
-                      onClick={() => seek(f.seq - f.balls.length + i + 1)}
-                    >
-                      {ball}
-                    </button>
-                  </React.Fragment>
-                ))}
-              </div>
-              <div className="batLine batHead">
-                <span>Batting</span>
-                <span>Runs (balls)</span>
-                <abbr title="Runs per 100 balls">SR</abbr>
-              </div>
-              {f.batters.map(([name, r, b]) => (
-                <div className="batLine" key={name}>
-                  <span>{String(name).replace(" *", " · Striker")}</span>
-                  <strong>
-                    {r} ({b})
-                  </strong>
-                  <span>
-                    {Number(b)
-                      ? ((100 * Number(r)) / Number(b)).toFixed(1)
-                      : "—"}
-                  </span>
+          {matchView && (
+            <article>
+              <section className="playFeed">
+                <div className="pair recentHeading">
+                  <h2>Recent balls</h2>
+                  <span>{f.balls.length ? "Select to replay" : ""}</span>
                 </div>
-              ))}
-              <Row
-                a={
-                  f.bowler +
-                  (f.batters.length ? " · Bowling" : " · Final figures")
-                }
-                b={f.figures}
-              />
-            </section>
-            {tab === "Match" && <Scorecard f={f} />}
-            <section>
-              <h2>{frozen ? "Selected delivery" : "Latest delivery"}</h2>
-              <p>{f.latest}</p>
-              <Commentary seq={f.seq} saving={saving} />
-            </section>
-          </article>
+                {!f.balls.length && <p>No deliveries loaded</p>}
+                <div className="balls">
+                  {f.balls.map((ball, i) => (
+                    <React.Fragment key={f.seq - f.balls.length + i}>
+                      {f.breaks.includes(i) && (
+                        <span aria-label="End of over">|</span>
+                      )}
+                      <button
+                        type="button"
+                        data-run={ball}
+                        title={
+                          "Replay delivery #" + (f.seq - f.balls.length + i + 1)
+                        }
+                        aria-label={
+                          "Replay delivery " +
+                          (f.seq - f.balls.length + i + 1) +
+                          ", " +
+                          ball
+                        }
+                        onClick={() => seek(f.seq - f.balls.length + i + 1)}
+                      >
+                        {ball}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+                <div className="latestPlay">
+                  <h3>{frozen ? "Selected delivery" : "Latest delivery"}</h3>
+                  <p>{f.latest}</p>
+                  <Commentary seq={f.seq} saving={saving} />
+                </div>
+                <div className="batLine batHead">
+                  <span>Batting</span>
+                  <span>Runs (balls)</span>
+                  <abbr title="Runs per 100 balls">SR</abbr>
+                </div>
+                {f.batters.map(([name, r, b]) => (
+                  <div className="batLine" key={name}>
+                    <span>{String(name).replace(" *", " · Striker")}</span>
+                    <strong>
+                      {r} ({b})
+                    </strong>
+                    <span>
+                      {Number(b)
+                        ? ((100 * Number(r)) / Number(b)).toFixed(1)
+                        : "—"}
+                    </span>
+                  </div>
+                ))}
+                <Row
+                  a={
+                    f.bowler +
+                    (f.batters.length ? " · Bowling" : " · Final figures")
+                  }
+                  b={f.figures}
+                />
+              </section>
+              {tab === "Match" && <Scorecard f={f} />}
+            </article>
+          )}
           <div className="side">
             <section>
               <h2>

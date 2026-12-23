@@ -37,4 +37,6 @@ for (const [group, good, bad] of groups) {
     }
   }
   console.log(JSON.stringify(result));
+  // A successful provider call can still produce an unsafe classification.
+  if (result.falsePositive || result.falseNegative) process.exitCode = 1;
 }

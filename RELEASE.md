@@ -22,7 +22,7 @@ A pass applies only to the named local check. Hosted verification is pending for
 
 The contract uses demo as the public match ID. Public reads and sockets are intentional. Admin simulation requires server-side role checks. The migration journal checks an ordered SQL prefix. The PostgreSQL probe restores a stopped cluster. It cannot verify online backups. Redis carries sequence hints. SQL holds committed deliveries and shared request limits.
 
-Source review found an unused sample in web/fixture.ts, no production mock model switch and no outstanding TODO or FIXME marker in application code. Test doubles run in separate scripts. Local development can use an embedded database. Production requires PostgreSQL. A configured local inference service is necessary for moderated chat and generated lines. Treat service configuration, abuse controls and outage recovery as release gates. See [test conditions](TESTING.md).
+The former sample UI file is absent from this candidate. Browser fixtures and sender doubles are confined to test paths. The embedded database supports development. Production requires PostgreSQL. Commentary uses local inference. Production posting additionally requires explicit model review. See [test conditions](TESTING.md).
 
 
 ## API walkthrough and evidence
@@ -65,4 +65,52 @@ For the browser walkthrough, inspect the score, strike rate, extras and over cha
 - [ ] Complete the physical-device and notification checklist in [operations](OPERATIONS.md). Record screen-reader, keyboard, zoom, device timing and cross-browser results.
 - [ ] Verify the public link, walkthrough and every endpoint before requesting separate submission approval.
 
-**Release blocked.** No public endpoint or hosted CI result exists for this checkout. The local checks establish development behavior only. Do not label the current build a release candidate.
+**Release blocked.** The last alias check returned 404 at the root and health route and 200 for compiled server code. The corrected output path and asset checks are local changes. The workflow record below supersedes the initial empty search result. Verified HTTPS routing, hosted timing, real notifications, device evidence and independently reviewed moderation remain open.
+
+## Checkpoints 73–77 · release BLOCKED
+
+| Requirement | Local evidence | Public qualification |
+| --- | --- | --- |
+| 73 · independent services | PASS native two-hub recovery | PENDING persistent compute, data stores and inference |
+| 74 · judge URL, health and artifact isolation | PASS local smoke | FAIL root and health 404, server.js 200 |
+| 75 · hosted recovery, load, monitoring and web vitals | PASS local recovery only | PENDING 10/50/100, percentile latency, gaps, errors, CPU, memory, backup restore, restart and telemetry |
+| 76 · M1 identity and roles | PASS | PENDING HTTPS authentication |
+| M2 simulator | PASS | PENDING unattended operation |
+| M3 replay and live delivery | PASS | PENDING public WSS and latency |
+| M4 prediction and ranking | PASS | PENDING hosted settlement |
+| M5 moderation | FAIL 21 false positives and one false negative | FAIL posting withheld |
+| M6 commentary and Ask | PENDING sustained capacity despite passing short sample | PENDING |
+| G1 Redis and G2 three highlights | PASS both | PENDING both |
+| Catch-Up and Time Machine | PASS | PENDING |
+| Push, installed PWA and voice | PENDING real delivery, Android and microphone | PENDING |
+| 77 · M7 engineering, browser and deployment | PASS local checks, broader browser coverage PENDING | FAIL current URL and Windows CI |
+
+[Repository](https://github.com/virat9999/krikbuzz-live) is public. [Run 51049276861](https://github.com/virat9999/krikbuzz-live/actions/runs/51049276861) passed Ubuntu and failed Windows formatting on a53577d. The local fix awaits a fresh hosted run. No hosted comparison to checkpoint 72 is possible. See TESTING.md for commands and OPERATIONS.md for hosting constraints. Withhold submission until the public walkthrough above passes.
+
+## Fan journey trace and remediation priorities
+
+This supplements the contract table. Each row describes local evidence. Hosted acceptance remains pending for every row.
+
+| Area | Implementation and evidence | Status and next verification |
+| --- | --- | --- |
+| Guest match | web/main.tsx, web/Match.tsx, src/card.test.ts and scripts/views.mjs exercise score, rates, over history and missing data | PASS sampled layouts. Medium priority to verify target and first paint over a mobile connection |
+| Catch-Up | src/catchup.ts and its tests split runs, boundaries and moments by game and innings. scripts/offline.mjs checks reconnect cursors | PASS local grouping. High priority to verify sleep across innings and rollover without duplicate cards |
+| Questions | src/ask.ts, src/ask.test.ts and web/Ask.tsx use stored facts for wickets, sixes, scorer, partnership, last five overs, expensive over, chase and hypothetical changes | PASS bounded local answers. High priority to validate evidence links and concurrent provider timeouts |
+| Pulse and replay | src/pulse.test.ts, web/Timeline.tsx and web/main.tsx cover extras, legal window, filtered history, frozen selection and return to current play | PASS local selection. Medium priority to inspect every filter and phase in both innings |
+| Diagnostics and Data Saver | web/useGame.ts, web/main.tsx and web/Community.tsx retain score reception while deferring optional reads. Browser proxy test checks exact cursor recovery and timing | PASS sampled recovery. Medium priority to measure transfer savings and reconnect through the public proxy |
+| Community | src/form.ts, web/Form.tsx, src/predictions.test.ts and src/relay.test.ts cover locking and ranks. src/chat.test.ts and the browser fixture cover linked replies and reactions | PASS local prediction and fixture flow. FAIL live moderation. Critical priority to withhold posting until independently validated |
+
+### Release risks by priority
+
+- Critical. Resolve the public asset exposure and verify the actual HTTPS application. A local allowlist cannot repair previously published files. Keep community posting paused after the multilingual evaluation failure.
+- High. Review historical documentation visibility with the owner. A current tree scan cannot establish past confidentiality. Verify green hosted CI, role grants, backups, simulator timing, model backlog and public WSS continuity before qualification.
+- Medium. Confirm keyboard and assistive technology coverage, physical installation and real notification behavior. Track field performance separately from local lab data.
+- Low. Preserve the distinction between controlled test fixtures and live evidence when refreshing documentation and replace stale benchmark references.
+
+The source review found no live sample scoreboard or production mock-response switch. The localhost URL bases in request parsers resolve relative URLs. The server listener and inference client use loopback deliberately and require a colocated proxy and model service. Unconfigured push and inference remain unavailable. The offline shell supplies stored state only. A passing synthetic flow does not prove an external integration.
+
+## Candidate safeguards after the audit
+
+The publication check and local smoke passed on an isolated instance. The public alias still returned 404 for the root and health route and 200 for compiled server code when rechecked. The latest GitHub run remained 51049276861 on a53577d. A green hosted run for these changes is outstanding. Local Windows and Ubuntu checks passed 41 tests each.
+
+The current rule layer stopped the previously missed abusive example on the repeated set. The same 21 legitimate messages were still rejected. Keep M5 failed and posting paused. A new independently reviewed sample and sustained-service tests are required. See [current evidence](TESTING.md).

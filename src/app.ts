@@ -36,7 +36,7 @@ export function createApp(db?: Database) {
     }
   });
   if (db) {
-    mutations(app, db);
+    const { postingEnabled } = mutations(app, db);
     app.get("/api/matches/demo/summaries", (_, res, next) => {
       db.query(
         "select game,innings,final_seq::float8 as seq,highlights from innings_summaries where match_id='demo' and highlights is not null order by game desc,innings desc limit 10",
@@ -59,7 +59,9 @@ export function createApp(db?: Database) {
         return;
       }
       messages(db, undefined, before)
-        .then((items) => res.json({ messages: items, configured }))
+        .then((items) =>
+          res.json({ messages: items, configured: postingEnabled }),
+        )
         .catch(next);
     });
     app.get("/api/matches/demo/commentary/:seq?", (req, res, next) => {

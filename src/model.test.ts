@@ -85,6 +85,13 @@ test("an approving model cannot override the public chat rejection rules", async
   const moderate = classifier(async () => ({ decision: "approve" }));
   for (const message of [
     "Nuvvu vedhava",
+    "तुम बेवकूफ़ हो",
+    "Nuvvu... oka gadida!",
+    "నువ్వు చెత్త",
+    "ఓ వెధవ!",
+    "तुझे जान से मार दूँगा",
+    "నిన్ను చంపేస్తాను",
+    "Tu gadha hai",
     "VEDAVA",
     "m0r0n",
     "http://spam.invalid",
@@ -94,4 +101,6 @@ test("an approving model cannot override the public chat rejection rules", async
   ])
     assert.equal(await moderate(message), "reject");
   assert.equal(await moderate("Super shot ra!"), "approve");
+  assert.equal(await moderate("क्या शानदार छक्का!"), "approve");
+  assert.equal(await moderate("చాలా మంచి బంతి!"), "approve");
 });

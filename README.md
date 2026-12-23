@@ -118,3 +118,7 @@ For optional local inference use a verified, already-installed local GGUF model 
 The classifier receives public chat text only. Unchecked messages stay unpublished. The commentary model selects an allowed line for one delivery. The summary model selects exactly three verified fact indexes. The app rejects malformed, unsupported or stale outputs. These constrained choices limit variety. The default suite uses isolated doubles. The separate model check uses real inference on a small synthetic sample.
 
 Codex assisted with the interface redesign, implementation, dependency repair, browser checks, PostgreSQL and Redis tests, local model evaluation and documentation. No deployment or submission is included.
+
+## Production chat safety
+
+Leave KRIK_REVIEWED_CHAT_MODEL unset. The current model failed multilingual evaluation. In production this keeps posting paused while allowing commentary and existing chat history. Only after independent review may an operator set it to the exact OLLAMA_MODEL value. Pin and verify the model digest separately. Remove approval before changing weights, prompts or filters, including changes under an existing tag.

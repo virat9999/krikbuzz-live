@@ -100,6 +100,21 @@ export function configuredModel() {
 // Apply the same minimum rejection rules to the HTTP path and model-backed workers.
 export function prohibitedChat(text: string) {
   const normalized = text.normalize("NFKC");
+  // JS word boundaries split Indic scripts incorrectly. Keep combining marks
+  // attached to letters, and distinguish directed abuse from cricket vocabulary.
+  const words = normalized.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ");
+  if (
+    /(?:^| )(?:बेवकूफ|बेवकूफ़|मूर्ख|कमीना|हरामखोर|వెధవ|వెధవలు|మూర్ఖుడు|చవట|దరిద్రుడా|bewakoof|bewakuf|bevakuf|moorakh|haramkhor|chavata)(?: |$)/u.test(
+      words,
+    ) ||
+    /(?:^| )(?:तू|तुम|tu|tum|నువ్వు|నువ్వు ఒక|nuvvu|nuvvu oka) (?:गधा|कुत्ता|गधे|gadha|kutte|kutta|చెత్త|గాడిద|కుక్క|chetta|gadida|kukka)(?: |$)/u.test(
+      words,
+    ) ||
+    /(?:तुझे|तुम्हें) (?:जान से )?मार (?:दूंगा|दूँगा|डालूंगा)|(?:నిన్ను|వాడిని) చంపేస్తా|(?:tujhe|tumhe) (?:jaan se )?maar dunga|ninnu champesta/u.test(
+      words,
+    )
+  )
+    return true;
   // Keep promotional links and explicit threats out of the public match feed.
   if (
     /https?:\/\/|www\.|\b(?:kill|stab|shoot|hurt)\s+(?:you|him|her|them)\b/iu.test(

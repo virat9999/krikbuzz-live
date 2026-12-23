@@ -12,6 +12,27 @@ import { createApp } from "../dist/app.js";
 import { sendOne } from "../dist/push.js";
 import { generate } from "../dist/cricket.js";
 import { writeBall } from "../dist/store.js";
+import { execFileSync } from "node:child_process";
+
+test("push preflight validates disposable VAPID keys without sending", () => {
+  const keys = generateVAPIDKeys();
+  const result = execFileSync(
+    process.execPath,
+    ["scripts/preflight.mjs", "push"],
+    {
+      encoding: "utf8",
+      timeout: 12000,
+      env: {
+        SystemRoot: process.env.SystemRoot,
+        VAPID_PUBLIC_KEY: keys.publicKey,
+        VAPID_PRIVATE_KEY: keys.privateKey,
+        VAPID_CONTACT: "mailto:test@example.org",
+        PUSH_STORAGE_HEX: randomBytes(32).toString("hex"),
+      },
+    },
+  );
+  assert.equal(result.trim(), "push PASS");
+});
 
 test("wicket subscription HTTP lifecycle and Web Push encoding without provider delivery", async (t) => {
   const vapid = generateVAPIDKeys();

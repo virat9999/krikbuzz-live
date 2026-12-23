@@ -4,6 +4,34 @@ import { once } from "node:events";
 import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./app.js";
 import { localDatabase } from "./database.js";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+test("publication rejects the parent build directory and stray public files", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "krik-assets-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = join(cwd, "dist/web");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  const check = (outputDirectory: string, reason: RegExp) => {
+    writeFileSync(
+      join(cwd, "vercel.json"),
+      JSON.stringify({ outputDirectory }),
+    );
+    const run = spawnSync(process.execPath, [resolve("scripts/shell.mjs")], {
+      cwd,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, reason);
+  };
+  check("dist", /Only dist\/web may be published/);
+  writeFileSync(join(root, "assets/index-12345678.js.map"), "{}");
+  check("dist/web", /Unexpected public asset/);
+  writeFileSync(join(root, "server.js"), "");
+  check("dist/web", /Unexpected public path: server.js/);
+});
 test("built bundles negotiate compressed representations without changing decoded bytes", async (t) => {
   const db = await localDatabase();
   const server = createApp(db).listen(0, "127.0.0.1");

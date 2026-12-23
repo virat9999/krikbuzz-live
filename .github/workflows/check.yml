@@ -11,6 +11,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check release file boundaries
+        shell: pwsh
+        run: |
+          $files = git ls-files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $private = $files -match '(^|/)(AGENTS\.md|PROGRESS\.md|REQUIREMENTS\.md|Krikbuzz_Live_Checkpoint_Audit\.txt|\.env(?!\.example$)(\..*)?|[^/]+\.(pem|key))$|^(\.local|dist)/'
+          if ($private) { throw "Private or generated paths found in the release tree" }
       - uses: actions/setup-node@v4
         with:
           node-version: 22.13.0

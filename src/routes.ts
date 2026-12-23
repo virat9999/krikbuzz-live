@@ -26,7 +26,13 @@ export function mutations(app: express.Express, db: Database) {
       .catch(next);
   });
   const generate = configuredModel();
-  const moderate = generate ? classifier(generate) : undefined;
+  // Bind approval to the reviewed model. Changing the model pauses public posting.
+  const moderate =
+    generate &&
+    (process.env.NODE_ENV !== "production" ||
+      process.env.KRIK_REVIEWED_CHAT_MODEL === process.env.OLLAMA_MODEL)
+      ? classifier(generate)
+      : undefined;
   app.use("/api", express.json({ limit: "8kb", inflate: false }));
   app.post("/api/auth/revoke", (req, res, next) => {
     auth
@@ -205,4 +211,5 @@ export function mutations(app: express.Express, db: Database) {
         .catch(next);
     },
   );
+  return { postingEnabled: Boolean(moderate) };
 }

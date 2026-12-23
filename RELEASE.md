@@ -118,3 +118,5 @@ The current rule layer stopped the previously missed abusive example on the repe
 ## Staging update
 
 The [hosted workflow for edbbf86](https://github.com/virat9999/krikbuzz-live/actions/runs/51368546979) passed both operating systems. The protected frontend preview serves its shell and assets. Production firewall checks returned 403 for the exposed JavaScript bundles. These results supersede the earlier failed Windows and bundle access observations. Neither environment provided a working public health route. Release and chat posting remain blocked.
+
+The follow-up external moderation sample admitted a harmful Telugu case with the experimental format-control change. The stricter control rule was restored. The external false rejection rate remains unacceptable. This supersedes any inference of safety from the first sample.

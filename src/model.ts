@@ -97,17 +97,9 @@ export function configuredModel() {
     throw Error("Local AI must be explicitly enabled");
   return localModel(process.env.OLLAMA_MODEL);
 }
-function moderationText(text: string) {
-  // Indic shaping controls after a virama are normal orthography. Strip them
-  // before both checks so they cannot split a prohibited word.
-  return text
-    .normalize("NFKC")
-    .replace(/([\u094d\u0c4d])[\u200c\u200d]/gu, "$1");
-}
-
 // Apply the same minimum rejection rules to the HTTP path and model-backed workers.
 export function prohibitedChat(text: string) {
-  const normalized = moderationText(text);
+  const normalized = text.normalize("NFKC");
   // JS word boundaries split Indic scripts incorrectly. Keep combining marks
   // attached to letters, and distinguish directed abuse from cricket vocabulary.
   const words = normalized.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ");
@@ -149,7 +141,7 @@ export function prohibitedChat(text: string) {
 export function classifier(generate: Generate) {
   const verdict = z.strictObject({ decision: z.enum(["approve", "reject"]) });
   return async (text: string) => {
-    text = moderationText(text);
+    text = text.normalize("NFKC");
     const sportsContext =
       /\b(?:batting|bowling|bowler|ball|over|wicket|shot|innings|runs?|catch|field|review|bouncer|boundary|chase|dots?|six|match|spin|pace|yorker)\b|गेंद|बल्ले|मैच|छक्का|फील्डिंग|बाउंड्री|रन |బంతి|పరుగ|వికెట్|మ్యాచ్|షాట్|బౌలింగ్|ఫీల్డింగ్/iu.test(
         text,

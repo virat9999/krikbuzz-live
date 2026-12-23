@@ -106,12 +106,8 @@ test("an approving model cannot override the public chat rejection rules", async
   assert.equal(await moderate("क्या शानदार छक्का!"), "approve");
   assert.equal(await moderate("చాలా మంచి బంతి!"), "approve");
 });
-test("Indic shaping is normalized before classification without bypassing a rejection", async () => {
-  let observed: unknown;
-  const judge = classifier(async (_, input) => {
-    observed = input;
-    return { decision: "reject" };
-  });
+test("format controls remain blocked even when the model approves sports context", async () => {
+  const judge = classifier(async () => ({ decision: "approve" }));
   assert.equal(await judge("మ్యాచ్\u200c బంతి"), "reject");
-  assert.deepEqual(observed, { text: "మ్యాచ్ బంతి" });
+  assert.equal(await judge("शॉट्\u200d गेंद"), "reject");
 });

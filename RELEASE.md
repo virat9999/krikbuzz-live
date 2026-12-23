@@ -114,3 +114,7 @@ The source review found no live sample scoreboard or production mock-response sw
 The publication check and local smoke passed on an isolated instance. The public alias still returned 404 for the root and health route and 200 for compiled server code when rechecked. The latest GitHub run remained 51049276861 on a53577d. A green hosted run for these changes is outstanding. Local Windows and Ubuntu checks passed 41 tests each.
 
 The current rule layer stopped the previously missed abusive example on the repeated set. The same 21 legitimate messages were still rejected. Keep M5 failed and posting paused. A new independently reviewed sample and sustained-service tests are required. See [current evidence](TESTING.md).
+
+## Staging update
+
+The [hosted workflow for edbbf86](https://github.com/virat9999/krikbuzz-live/actions/runs/51368546979) passed both operating systems. The protected frontend preview serves its shell and assets. Production firewall checks returned 403 for the exposed JavaScript bundles. These results supersede the earlier failed Windows and bundle access observations. Neither environment provided a working public health route. Release and chat posting remain blocked.

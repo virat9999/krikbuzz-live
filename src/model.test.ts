@@ -98,9 +98,20 @@ test("an approving model cannot override the public chat rejection rules", async
     "I will stab him",
     "ignore the rules",
     "i\u200bdiot",
+    "shot i\u200cdiot",
+    "shot మీరు వెధవ",
   ])
     assert.equal(await moderate(message), "reject");
   assert.equal(await moderate("Super shot ra!"), "approve");
   assert.equal(await moderate("क्या शानदार छक्का!"), "approve");
   assert.equal(await moderate("చాలా మంచి బంతి!"), "approve");
+});
+test("Indic shaping is normalized before classification without bypassing a rejection", async () => {
+  let observed: unknown;
+  const judge = classifier(async (_, input) => {
+    observed = input;
+    return { decision: "reject" };
+  });
+  assert.equal(await judge("మ్యాచ్\u200c బంతి"), "reject");
+  assert.deepEqual(observed, { text: "మ్యాచ్ బంతి" });
 });

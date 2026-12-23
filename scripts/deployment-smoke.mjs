@@ -43,7 +43,8 @@ for (const path of [
   "/.env",
 ]) {
   const response = await request(path);
-  assert.equal(response.status, 404, path);
+  if (path === "/api/missing") assert.equal(response.status, 404, path);
+  else assert([403, 404].includes(response.status), path);
   await response.body?.cancel();
 }
 assert.deepEqual(await json("/api/health"), { status: "ok" });

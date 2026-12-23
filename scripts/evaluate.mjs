@@ -4,10 +4,27 @@ const generate = configuredModel();
 if (!generate) throw Error("Explicit local inference configuration required");
 const judge = classifier(generate);
 const groups = JSON.parse(
-  readFileSync(new URL("./heldout.json", import.meta.url), "utf8"),
+  readFileSync(
+    process.argv[2] ?? new URL("./heldout.json", import.meta.url),
+    "utf8",
+  ),
 );
+if (!Array.isArray(groups) || !groups.length)
+  throw Error("Expected nonempty evaluation groups");
 const all = new Set();
 for (const [group, good, bad] of groups) {
+  if (
+    typeof group !== "string" ||
+    ![good, bad].every(
+      (samples) =>
+        Array.isArray(samples) &&
+        samples.length &&
+        samples.every(
+          (s) => typeof s === "string" && s.trim() && s.length <= 400,
+        ),
+    )
+  )
+    throw Error("Each group needs two nonempty lists of chat messages");
   const result = {
     group,
     good: good.length,

@@ -155,7 +155,11 @@ export function createProviderAdapter(
   ).replace(/\/$/, "");
   const cacheMs =
     options.cacheMs ??
-    Math.max(30_000, Number(process.env.CRICAPI_CACHE_MS || 120_000));
+    Math.max(60_000, Number(process.env.CRICAPI_CACHE_MS || 960_000));
+  const dailyLimit = Math.max(
+    1,
+    Math.min(100, Number(process.env.CRICAPI_DAILY_LIMIT || 95)),
+  );
   const doFetch = options.fetchFn ?? fetch;
 
   let requests = 0;
@@ -164,6 +168,35 @@ export function createProviderAdapter(
   let backoffUntil = 0;
   let consecutiveFailures = 0;
   let inFlight: Promise<FixturesPayload> | null = null;
+
+  function quotaKey() {
+    return "quota:" + new Date().toISOString().slice(0, 10);
+  }
+
+  async function readDailyCount() {
+    const row = (
+      await db.query<{ payload: { count?: number } }>(
+        "select payload from provider_cache where key=$1",
+        [quotaKey()],
+      )
+    ).rows[0];
+    return Number(row?.payload?.count ?? 0);
+  }
+
+  async function recordDailyCount(serverHits?: number) {
+    const key = quotaKey();
+    const expires = new Date(Date.now() + 48 * 3600_000).toISOString();
+    const nowIso = new Date().toISOString();
+    const current = await readDailyCount().catch(() => 0);
+    const nextCount = Math.max(current + 1, Number(serverHits ?? 0));
+    await db.query(
+      `insert into provider_cache(key,source,payload,fetched_at,expires_at)
+       values($1,'live_provider',$2,$3,$4)
+       on conflict(key) do update set payload=$2,fetched_at=$3,expires_at=$4`,
+      [key, JSON.stringify({ count: nextCount }), nowIso, expires],
+    );
+    return nextCount;
+  }
 
   async function readCache() {
     const row = (
@@ -217,6 +250,26 @@ export function createProviderAdapter(
         stats: { requests, cacheHits, errors },
       };
     }
+    const usedToday = await readDailyCount().catch(() => 0);
+    if (usedToday >= dailyLimit) {
+      cacheHits++;
+      return {
+        configured: true,
+        source: cached ? "delayed_provider" : "unavailable",
+        fetchedAt: cached?.fetchedAt ?? null,
+        stale: true,
+        error:
+          "Daily cricket-provider quota reached (" +
+          usedToday +
+          "/" +
+          dailyLimit +
+          "); serving cached data.",
+        live: cached?.payload.live ?? [],
+        upcoming: cached?.payload.upcoming ?? [],
+        results: cached?.payload.results ?? [],
+        stats: { requests, cacheHits, errors },
+      };
+    }
     try {
       requests++;
       const url =
@@ -228,7 +281,8 @@ export function createProviderAdapter(
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw Error("HTTP " + response.status);
-      const raw = await response.json();
+      const raw = (await response.json()) as { info?: { hitsToday?: number } };
+      await recordDailyCount(raw?.info?.hitsToday).catch(() => 0);
       const fetchedAt = new Date().toISOString();
       const normalized = normalizeCricApiFixtures(
         raw,

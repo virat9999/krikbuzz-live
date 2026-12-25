@@ -96,4 +96,18 @@ test("provider adapter returns honest unavailable state without API key and cach
   const second = await adapter.getFixtures();
   assert.equal(second.stats.cacheHits, 1);
   assert.equal(calls, 1);
+
+  // Daily quota cap prevents extra provider calls even when cache expires
+  await db.query(
+    "update provider_cache set expires_at=now()-interval '1 minute' where key='currentMatches'",
+  );
+  const key = "quota:" + new Date().toISOString().slice(0, 10);
+  await db.query(
+    "insert into provider_cache(key,source,payload,fetched_at,expires_at) values($1,'live_provider',$2,now(),now()+interval '1 day') on conflict(key) do update set payload=$2",
+    [key, JSON.stringify({ count: 95 })],
+  );
+  const capped = await adapter.getFixtures();
+  assert.equal(capped.stale, true);
+  assert.equal(capped.source, "delayed_provider");
+  assert.equal(calls, 1);
 });

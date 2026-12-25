@@ -18,11 +18,36 @@ export function Ask({
       (z.infer<typeof reply> & { question: string; id: number })[]
     >([]),
     [busy, set] = useState(false);
+  const [speaking, setSpeaking] = useState<number | null>(null);
   const pending = useRef<AbortController | null>(null);
   const turn = useRef(0);
   const [failed, fail] = useState("");
   const [asked, remember] = useState({ question: "", at: 0 });
-  useEffect(() => () => pending.current?.abort(), []);
+  const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+      if (canSpeak) window.speechSynthesis.cancel();
+    },
+    [canSpeak],
+  );
+
+  function speak(id: number, content: string) {
+    if (!canSpeak) return;
+    if (speaking === id) {
+      window.speechSynthesis.cancel();
+      setSpeaking(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(content);
+    utt.onend = () => setSpeaking(null);
+    utt.onerror = () => setSpeaking(null);
+    setSpeaking(id);
+    window.speechSynthesis.speak(utt);
+  }
+
   async function ask(question: string, at = seq) {
     if (pending.current || !question.trim()) return;
     const controller = new AbortController();
@@ -63,95 +88,169 @@ export function Ask({
     }
   }
   return (
-    <>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <form
+        className="auth-form"
         onSubmit={(e) => {
           e.preventDefault();
           void ask(text);
         }}
       >
-        <label>
-          Ask about this innings
+        <label className="field">
+          Ask about this innings (grounded as of #{seq})
           <input
+            className="input"
             value={text}
             onChange={(e) => edit(e.target.value)}
             maxLength={240}
+            placeholder="e.g. Who is the top scorer?"
             required
           />
         </label>
-        <button disabled={busy}>{busy ? "Checking…" : "Ask"}</button>
+        <div className="btn-row">
+          <button className="btn primary" disabled={busy}>
+            {busy ? "Checking…" : "Ask AI"}
+          </button>
+          {busy && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => pending.current?.abort()}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
       </form>
-      {busy && <button onClick={() => pending.current?.abort()}>Cancel</button>}
       {failed && (
-        <p role="alert">
-          {failed}{" "}
-          <button onClick={() => void ask(asked.question, asked.at)}>
+        <div className="alert-banner error" role="alert">
+          <span>{failed}</span>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => void ask(asked.question, asked.at)}
+          >
             Retry
           </button>
-        </p>
+        </div>
       )}
       <Voice draft={text} edit={edit} />
       <div aria-live="polite" aria-relevant="additions">
         {history.slice(0, 1).map((result) => (
-          <Answer key={result.id} result={result} seek={seek} />
+          <Answer
+            key={result.id}
+            result={result}
+            seek={seek}
+            canSpeak={canSpeak}
+            isSpeaking={speaking === result.id}
+            onSpeak={() => speak(result.id, result.answer)}
+          />
         ))}
       </div>
       {history.length > 1 && (
-        <details className="previous">
-          <summary>Earlier questions ({history.length - 1})</summary>
-          {history.slice(1).map((result) => (
-            <Answer key={result.id} result={result} seek={seek} />
-          ))}
+        <details className="card" style={{ padding: 12 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+            Earlier questions ({history.length - 1})
+          </summary>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              marginTop: 10,
+            }}
+          >
+            {history.slice(1).map((result) => (
+              <Answer
+                key={result.id}
+                result={result}
+                seek={seek}
+                canSpeak={canSpeak}
+                isSpeaking={speaking === result.id}
+                onSpeak={() => speak(result.id, result.answer)}
+              />
+            ))}
+          </div>
         </details>
       )}
-      <p>Try a question</p>
-      {[
-        "Top scorer",
-        "Sixes",
-        "Wickets",
-        "Partnership",
-        "Last five overs",
-        "Most expensive over",
-        "Chase",
-        "What if add 6 runs",
-      ].map((q) => (
-        <button
-          className="suggestion"
-          key={q}
-          disabled={busy}
-          onClick={() => {
-            edit(q);
-            void ask(q);
-          }}
-        >
-          {q}
-        </button>
-      ))}
-    </>
+      <div>
+        <span className="muted" style={{ display: "block", marginBottom: 6 }}>
+          Suggested questions
+        </span>
+        <div className="btn-row">
+          {[
+            "Top scorer",
+            "Sixes",
+            "Wickets",
+            "Partnership",
+            "Last five overs",
+            "Most expensive over",
+            "Chase",
+            "What if add 6 runs",
+          ].map((q) => (
+            <button
+              type="button"
+              className="btn small"
+              key={q}
+              disabled={busy}
+              onClick={() => {
+                edit(q);
+                void ask(q);
+              }}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
 function Answer({
   result,
   seek,
+  canSpeak,
+  isSpeaking,
+  onSpeak,
 }: {
   result: z.infer<typeof reply> & { question: string };
   seek: (seq: number) => void;
+  canSpeak: boolean;
+  isSpeaking: boolean;
+  onSpeak: () => void;
 }) {
   return (
-    <div className="answer">
-      <b>{result.question}</b>
-      <p>
-        {result.answer} · As of #{result.seq}
+    <div className="feed-item" style={{ gap: 8 }}>
+      <div className="feed-row">
+        <strong>{result.question}</strong>
+        {canSpeak && (
+          <button type="button" className="btn small" onClick={onSpeak}>
+            {isSpeaking ? "Stop" : "Read aloud"}
+          </button>
+        )}
+      </div>
+      <p style={{ margin: 0 }}>
+        {result.answer}{" "}
+        <span className="muted tabular">· As of #{result.seq}</span>
       </p>
       {result.evidence.length > 0 && (
         <details>
-          <summary>Supporting deliveries ({result.evidence.length})</summary>
-          {result.evidence.map((id) => (
-            <button key={id} onClick={() => seek(id)}>
-              #{id}
-            </button>
-          ))}
+          <summary className="muted" style={{ cursor: "pointer" }}>
+            Supporting deliveries ({result.evidence.length})
+          </summary>
+          <div className="btn-row" style={{ marginTop: 6 }}>
+            {result.evidence.map((id) => (
+              <button
+                type="button"
+                className="btn small"
+                key={id}
+                onClick={() => seek(id)}
+              >
+                #{id}
+              </button>
+            ))}
+          </div>
         </details>
       )}
     </div>

@@ -3,5 +3,15 @@
   "framework": "vite",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist/web"
+  "outputDirectory": "dist/web",
+  "rewrites": [
+    {
+      "source": "/(live|upcoming|results|analytics|catch-up|time-machine|pulse|ask|predictions|leaderboard|fan-zone|profile|login|register|signup|forgot-password)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/match/:id",
+      "destination": "/index.html"
+    }
+  ]
 }

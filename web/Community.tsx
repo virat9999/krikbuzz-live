@@ -1,6 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { z } from "zod";
-import type { Fan } from "./Fan";
 const message = z.object({
   id: z.string().regex(/^[0-9]+$/),
   seq: z.int().nullable(),
@@ -18,6 +17,11 @@ function merge(previous: Message[], incoming: Message[]) {
     .sort((a, b) => Number(BigInt(a.id) - BigInt(b.id)))
     .slice(-50);
 }
+export type ChatFan = {
+  user: { name: string };
+  token?: string;
+};
+
 export function Chat({
   seq,
   seek,
@@ -29,7 +33,7 @@ export function Chat({
   seq: number;
   seek: (n: number) => void;
   saving: boolean;
-  fan?: Fan;
+  fan?: ChatFan;
   profile: () => void;
   status: string;
 }) {
@@ -201,9 +205,12 @@ export function Chat({
             try {
               const r = await fetch("/api/matches/demo/chat", {
                 method: "POST",
+                credentials: "same-origin",
                 headers: {
                   "Content-Type": "application/json",
-                  Authorization: "Bearer " + fan.token,
+                  ...(fan.token
+                    ? { Authorization: "Bearer " + fan.token }
+                    : {}),
                 },
                 body: JSON.stringify({
                   text: reaction ?? text,

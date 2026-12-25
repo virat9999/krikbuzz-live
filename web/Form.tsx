@@ -30,7 +30,7 @@ export function Form({
   game,
   details,
 }: {
-  token: string;
+  token?: string;
   revision: string;
   game: number;
   details: boolean;
@@ -47,7 +47,8 @@ export function Form({
         return;
       const current = ++generation;
       fetch("/api/matches/demo/predictions/me", {
-        headers: { Authorization: "Bearer " + token },
+        credentials: "same-origin",
+        headers: token ? { Authorization: "Bearer " + token } : undefined,
         signal: c.signal,
         cache: "no-store",
       })

@@ -38,16 +38,28 @@ export function accepts(
 }
 export function secure(app: Express) {
   const expected = publicOrigin();
+  const google = Boolean(process.env.GOOGLE_CLIENT_ID);
+  const gsi = google ? " https://accounts.google.com" : "";
   if (expected) app.set("trust proxy", "loopback");
   app.use((req, res, next) => {
     res.set({
       "Content-Security-Policy":
-        "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'; connect-src 'self' " +
+        "default-src 'self'; script-src 'self'" +
+        gsi +
+        "; style-src 'self'" +
+        gsi +
+        "; style-src-attr 'unsafe-inline'; frame-src 'self'" +
+        gsi +
+        "; img-src 'self' data: https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'; connect-src 'self'" +
+        gsi +
+        " " +
         (expected
           ? expected.replace("https:", "wss:")
           : "ws://127.0.0.1:* ws://localhost:*"),
       "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
+      "Referrer-Policy": google
+        ? "strict-origin-when-cross-origin"
+        : "no-referrer",
       "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
       "X-Frame-Options": "SAMEORIGIN",
     });

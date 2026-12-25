@@ -1,3 +1,5 @@
+import { computeAnalytics } from "./analytics.js";
+import { createProviderAdapter } from "./provider.js";
 import { access } from "node:fs/promises";
 import { secure } from "./security.js";
 import { messages } from "./chat.js";
@@ -37,6 +39,98 @@ export function createApp(db?: Database) {
   });
   if (db) {
     const { postingEnabled } = mutations(app, db);
+    const provider = createProviderAdapter(db);
+    app.get("/api/fixtures", (_req, res, next) => {
+      Promise.all([provider.getFixtures(), snapshot(db)])
+        .then(([real, demo]) => {
+          const teams =
+            demo.score.innings === 2
+              ? ["Deccan Hawks", "Coastal Kings"]
+              : ["Coastal Kings", "Deccan Hawks"];
+          res.json({
+            provider: real,
+            simulated: [
+              {
+                id: "demo",
+                name: teams[0] + " vs " + teams[1],
+                teams,
+                competition: "Krikbuzz Simulated T20",
+                format: "T20",
+                venue: "Krikbuzz Virtual Oval",
+                status:
+                  demo.score.innings === 1
+                    ? "1st innings · " +
+                      demo.score.runs +
+                      "/" +
+                      demo.score.wickets
+                    : "2nd innings · Target " + demo.score.target,
+                state: "live",
+                scores: [
+                  {
+                    inning: teams[0] + " Innings " + demo.score.innings,
+                    r: demo.score.runs,
+                    w: demo.score.wickets,
+                    o: Number(
+                      Math.floor(demo.score.legal / 6) +
+                        "." +
+                        (demo.score.legal % 6),
+                    ),
+                  },
+                ],
+                startTime: null,
+                source: "simulated",
+                freshnessAt: new Date().toISOString(),
+                detail: "Game " + demo.score.game + " · seq #" + demo.seq,
+              },
+            ],
+          });
+        })
+        .catch(next);
+    });
+    app.get("/api/matches/demo/results", (_req, res, next) => {
+      db.query(
+        'select game,source,team_a as "teamA",team_b as "teamB",competition,venue,format,innings1_score as "innings1Score",innings2_score as "innings2Score",outcome,margin,completed_at as "completedAt",final_seq::float8 as seq from match_results where match_id=\'demo\' order by game desc limit 30',
+      )
+        .then((r) => res.json({ results: r.rows }))
+        .catch(next);
+    });
+    app.get("/api/matches/demo/analytics", (req, res, next) => {
+      snapshot(db)
+        .then(async (head) => {
+          const requested = req.query.seq;
+          const seq = requested === undefined ? head.seq : Number(requested);
+          if (
+            !Number.isSafeInteger(seq) ||
+            seq < 0 ||
+            seq > head.seq ||
+            (requested !== undefined && String(seq) !== String(requested))
+          ) {
+            res.status(422).json({ error: "Invalid sequence" });
+            return;
+          }
+          if (seq === 0) {
+            res.json({
+              seq: 0,
+              game: head.score.game,
+              innings: head.score.innings,
+              ...computeAnalytics(head.score, []),
+            });
+            return;
+          }
+          const h = await history(db, seq);
+          if (!h) {
+            res.status(404).json({ error: "Unknown delivery" });
+            return;
+          }
+          res.json({
+            seq: h.seq,
+            game: h.score.game,
+            innings: h.score.innings,
+            ...computeAnalytics(h.score, h.plays),
+          });
+        })
+        .catch(next);
+    });
     app.get("/api/matches/demo/summaries", (_, res, next) => {
       db.query(
         "select game,innings,final_seq::float8 as seq,highlights from innings_summaries where match_id='demo' and highlights is not null order by game desc,innings desc limit 10",
@@ -171,6 +265,13 @@ export function createApp(db?: Database) {
       );
     });
     app.use(express.static("dist/web", { index: "index.html" }));
+    // Serve SPA shell only for approved client routes; unknown/private paths remain 404.
+    app.get(
+      /^\/(?:live|upcoming|results|analytics|catch-up|time-machine|pulse|ask|predictions|leaderboard|fan-zone|profile|login|register|signup|forgot-password|match\/[a-zA-Z0-9_-]+)\/?$/,
+      (_req, res) => {
+        res.sendFile("dist/web/index.html", { root: process.cwd() });
+      },
+    );
   }
   app.use((_, res) => {
     res.status(404).json({ error: "Not found" });

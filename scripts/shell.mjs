@@ -12,6 +12,7 @@ const publicFiles = new Set([
   "mark.svg",
   "icon-192.png",
   "icon-512.png",
+  "theme.js",
   "sw.js",
 ]);
 for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -34,6 +35,7 @@ const files = [
   "/mark.svg",
   "/icon-192.png",
   "/icon-512.png",
+  "/theme.js",
   ...readdirSync(root + "assets")
     .filter((n) => /\.(js|css|woff2)$/.test(n))
     .map((n) => "/assets/" + n),

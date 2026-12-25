@@ -56,11 +56,45 @@ export async function writeBall(db: Database, expected: number) {
       "insert into commentary_jobs(match_id,seq) values ('demo',$1)",
       [seq],
     );
-    if (ended(score))
+    if (ended(score)) {
       await tx.query(
         "insert into innings_summaries(match_id,game,innings,final_seq) values ('demo',$1,$2,$3)",
         [score.game, score.innings, seq],
       );
+      if (score.innings === 2 && score.target !== null) {
+        const resOutcome = result(score);
+        const firstRuns = score.target - 1;
+        const margin =
+          resOutcome === "tie"
+            ? "Match tied"
+            : resOutcome === "chased"
+              ? "Deccan Hawks won by " + (10 - score.wickets) + " wickets"
+              : "Coastal Kings won by " + (firstRuns - score.runs) + " runs";
+        const i1Label = firstRuns + " (20 ov max)";
+        const i2Label =
+          score.runs +
+          "/" +
+          score.wickets +
+          " (" +
+          Math.floor(score.legal / 6) +
+          "." +
+          (score.legal % 6) +
+          " ov)";
+        await tx.query(
+          `insert into match_results(match_id,game,source,team_a,team_b,competition,venue,format,innings1_score,innings2_score,outcome,margin,final_seq)
+           values('demo',$1,'simulated','Coastal Kings','Deccan Hawks','Krikbuzz Simulated T20','Krikbuzz Virtual Oval','T20',$2,$3,$4,$5,$6)
+           on conflict(match_id,game) do nothing`,
+          [
+            score.game,
+            i1Label,
+            i2Label,
+            resOutcome ?? "completed",
+            margin,
+            seq,
+          ],
+        );
+      }
+    }
     await settle(tx, score, delivery.over, delivery.completedRuns, seq);
     return ball;
   });

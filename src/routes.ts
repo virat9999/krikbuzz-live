@@ -1,3 +1,4 @@
+import { accounts, cookieOptions, sessionCookieName } from "./accounts.js";
 import { pushConfig, registerPush } from "./push.js";
 import { form } from "./form.js";
 import { classifier, configuredModel } from "./model.js";
@@ -15,7 +16,7 @@ export function mutations(app: express.Express, db: Database) {
   const auth = identity(db);
   app.get("/api/matches/demo/predictions/me", (req, res, next) => {
     auth
-      .current(req.headers.authorization)
+      .current(req.headers.authorization, req.headers.cookie)
       .then(async (user) => {
         if (!user) {
           res.status(401).json({ error: "Sign in required" });
@@ -34,19 +35,26 @@ export function mutations(app: express.Express, db: Database) {
       ? classifier(generate)
       : undefined;
   app.use("/api", express.json({ limit: "8kb", inflate: false }));
+  accounts(app, db, auth);
   app.post("/api/auth/revoke", (req, res, next) => {
     auth
-      .current(req.headers.authorization)
+      .current(req.headers.authorization, req.headers.cookie)
       .then(async (user) => {
         if (!user) {
           res.status(401).json({ error: "Sign in required" });
           return;
         }
         // A stale revocation must never invalidate a later session generation.
-        await db.query(
-          "update users set token_version=token_version+1 where id=$1 and token_version=$2",
+        const updated = await db.query(
+          "update users set token_version=token_version+1 where id=$1 and token_version=$2 returning id",
           [user.id, user.version],
         );
+        if (updated.rows.length) {
+          await db.query("delete from browser_sessions where user_id=$1", [
+            user.id,
+          ]);
+        }
+        res.clearCookie(sessionCookieName, cookieOptions());
         res.status(204).end();
       })
       .catch(next);
@@ -58,7 +66,7 @@ export function mutations(app: express.Express, db: Database) {
   const subscription: express.RequestHandler = (req, res, next) => {
     res.set("Cache-Control", "no-store");
     auth
-      .current(req.headers.authorization)
+      .current(req.headers.authorization, req.headers.cookie)
       .then(async (user) => {
         if (!user) {
           res.status(401).json({ error: "Sign in required" });
@@ -161,7 +169,7 @@ export function mutations(app: express.Express, db: Database) {
     (req, res, next) => {
       res.set("Cache-Control", "no-store");
       auth
-        .current(req.headers.authorization)
+        .current(req.headers.authorization, req.headers.cookie)
         .then(async (user) => {
           if (!user) {
             res.status(401).json({ error: "Sign in required" });

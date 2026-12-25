@@ -86,11 +86,13 @@ export function Voice({
     }
   }
   return (
-    <>
-      <button type="button" onClick={listen}>
+    <div className="btn-row">
+      <button type="button" className="btn small" onClick={listen}>
         {notice === "Listening..." ? "Stop listening" : "Use microphone"}
       </button>
-      <p role="status">{notice || "Your browser may process audio online."}</p>
-    </>
+      <span className="muted" role="status">
+        {notice || "Your browser may process audio online."}
+      </span>
+    </div>
   );
 }

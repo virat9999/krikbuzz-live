@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
-export function Alerts({ token }: { token: string }) {
+export function Alerts({ token }: { token?: string }) {
   const [key, configure] = useState<string | null>(null),
     [subscription, remember] = useState<PushSubscription | null>(null),
     [notice, say] = useState("Checking wicket alerts…"),
@@ -50,10 +50,11 @@ export function Alerts({ token }: { token: string }) {
     if (busy) return;
     set(true);
     try {
-      const options = {
+      const options: RequestInit = {
+        credentials: "same-origin",
         headers: {
-          Authorization: "Bearer " + token,
           "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
         },
       };
       if (subscription) {

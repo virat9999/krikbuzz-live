@@ -1,6 +1,6 @@
 import { limiter } from "./limits.js";
 import { signingKey } from "./security.js";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { argon2idAsync } from "@noble/hashes/argon2";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
@@ -8,16 +8,17 @@ import type { Database } from "./db.js";
 import { login, signup } from "./identity.js";
 const issuer = "krikbuzz-live",
   audience = "krikbuzz-api";
-const profile = z.object({
+export const profile = z.object({
   id: z.uuid(),
   email: z.email(),
   name: z.string(),
   role: z.enum(["fan", "admin"]),
   version: z.int(),
 });
-const fields = "id,email,display_name as name,role,token_version as version";
+export const fields =
+  "id,email,display_name as name,role,token_version as version";
 const prefix = "$argon2id$v=19$m=19456,t=2,p=1$";
-async function hash(password: string, salt: Buffer) {
+export async function hash(password: string, salt: Buffer) {
   const derived = await argon2idAsync(password, salt, {
     m: 19456,
     t: 2,
@@ -90,7 +91,22 @@ export function identity(db: Database) {
       active--;
     }
   }
-  async function current(header?: string) {
+  async function current(header?: string, cookie?: string) {
+    if (!header && cookie) {
+      const key = cookie.match(
+        /(?:^|; )krik_session=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      if (!key) return null;
+      const row = (
+        await db.query(
+          "select " +
+            fields +
+            " from users where exists(select 1 from browser_sessions s where s.user_id=users.id and s.version=users.token_version and s.digest=$1 and s.expires>clock_timestamp())",
+          [createHash("sha256").update(key).digest("hex")],
+        )
+      ).rows[0];
+      return row ? profile.parse(row) : null;
+    }
     if (!header?.startsWith("Bearer ") || header.length > 2048) return null;
     const verified = await jwtVerify(header.slice(7), secret, {
       algorithms: ["HS256"],

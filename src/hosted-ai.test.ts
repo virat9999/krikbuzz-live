@@ -1,0 +1,129 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fallbackGenerate, geminiModel, groqModel } from "./model.js";
+import { processBatch } from "./commentary.js";
+import { localDatabase } from "./database.js";
+import { snapshot, writeBall } from "./store.js";
+
+test("geminiModel sends x-goog-api-key header, strips $schema, and parses structured JSON", async () => {
+  let seenUrl = "";
+  let seenKeyHeader = "";
+  let seenHasMetaSchema = true;
+  const mockFetch = (async (
+    url: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    seenUrl = String(url);
+    const headers = new Headers(init?.headers);
+    seenKeyHeader = headers.get("x-goog-api-key") ?? "";
+    const body = JSON.parse(String(init?.body));
+    seenHasMetaSchema = "$schema" in body.generationConfig.responseJsonSchema;
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: '{"intent":"sixes"}' }] },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const gen = geminiModel("secret-key", "gemini-2.5-flash", mockFetch);
+  const out = await gen(
+    "sys",
+    { q: "sixes" },
+    { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object" },
+  );
+  assert.deepEqual(out, { intent: "sixes" });
+  assert.equal(seenKeyHeader, "secret-key");
+  assert(!seenUrl.includes("secret-key"));
+  assert.equal(seenHasMetaSchema, false);
+});
+
+test("fallbackGenerate routes Gemini -> Groq 20B -> Groq 120B and cools down on 429", async () => {
+  const calls: string[] = [];
+  const gemini = geminiModel("g-key", "gemini-2.5-flash", (async () => {
+    calls.push("gemini");
+    return new Response("quota", { status: 429 });
+  }) as typeof fetch);
+  const groq20 = groqModel("q-key", "openai/gpt-oss-20b", (async () => {
+    calls.push("groq-20b");
+    return new Response("quota", { status: 429 });
+  }) as typeof fetch);
+  const groq120 = groqModel("q-key", "openai/gpt-oss-120b", (async () => {
+    calls.push("groq-120b");
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { role: "assistant", content: '{"ok":true}' },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch);
+
+  const gen = fallbackGenerate(
+    [
+      { name: "gemini", fn: gemini },
+      { name: "groq-20b", fn: groq20 },
+      { name: "groq-120b", fn: groq120 },
+    ],
+    60_000,
+  );
+  assert.deepEqual(await gen("sys", {}, { type: "object" }), { ok: true });
+  assert.deepEqual(calls, ["gemini", "groq-20b", "groq-120b"]);
+
+  // Second call skips cooling-down providers directly to groq-120b
+  calls.length = 0;
+  assert.deepEqual(await gen("sys", {}, { type: "object" }), { ok: true });
+  assert.deepEqual(calls, ["groq-120b"]);
+});
+
+test("processBatch validates each delivery independently and retries rejected rows without skipping", async (t) => {
+  const db = await localDatabase();
+  t.after(() => db.close());
+  for (let i = 0; i < 3; i++) {
+    await db.exec(
+      "update matches set next_due_at=clock_timestamp()-interval '1 second' where id='demo'",
+    );
+    await writeBall(db, (await snapshot(db)).seq);
+  }
+  const result = await processBatch(
+    db,
+    async (_sys, input) => {
+      const { deliveries } = input as {
+        deliveries: { seq: number; options: string[] }[];
+      };
+      return {
+        items: [
+          { seq: deliveries[0]!.seq, line: deliveries[0]!.options[0]! },
+          { seq: deliveries[1]!.seq, line: "HALLUCINATED COMMENTARY" },
+          { seq: deliveries[2]!.seq, line: deliveries[2]!.options[1]! },
+        ],
+      };
+    },
+    3,
+    0,
+  );
+  assert.equal(result, "stored");
+  const saved = await db.query<{ seq: number }>(
+    "select seq::int as seq from commentary order by seq",
+  );
+  assert.deepEqual(
+    saved.rows.map((r) => r.seq),
+    [1, 3],
+  );
+  const pending = await db.query<{ seq: number }>(
+    "select seq::int as seq from commentary_jobs order by seq",
+  );
+  assert.deepEqual(
+    pending.rows.map((r) => r.seq),
+    [2],
+  );
+});

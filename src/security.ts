@@ -23,14 +23,32 @@ export function publicOrigin(
     throw Error("PUBLIC_ORIGIN must be an HTTPS origin");
   return origin;
 }
+export function frontendOrigins(raw = process.env.FRONTEND_ORIGIN): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      if (!origin.startsWith("https://") || new URL(origin).origin !== origin)
+        throw Error("FRONTEND_ORIGIN entries must be HTTPS origins");
+      return origin;
+    });
+}
 export function accepts(
   origin: string | undefined,
   host: string | undefined,
   expected = publicOrigin(),
+  extra = frontendOrigins(),
 ) {
   if (!host) return false;
-  if (expected)
-    return host === new URL(expected).host && (!origin || origin === expected);
+  if (expected) {
+    const allowedOrigins = [expected, ...extra];
+    return (
+      host === new URL(expected).host &&
+      (!origin || allowedOrigins.includes(origin))
+    );
+  }
   return (
     /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$/.test(host) &&
     (!origin || origin === "http://" + host)
@@ -38,6 +56,7 @@ export function accepts(
 }
 export function secure(app: Express) {
   const expected = publicOrigin();
+  const extra = frontendOrigins();
   const google = Boolean(process.env.GOOGLE_CLIENT_ID);
   const gsi = google ? " https://accounts.google.com" : "";
   if (expected) app.set("trust proxy", "loopback");
@@ -54,7 +73,9 @@ export function secure(app: Express) {
         gsi +
         " " +
         (expected
-          ? expected.replace("https:", "wss:")
+          ? [expected, ...extra]
+              .map((o) => o + " " + o.replace("https:", "wss:"))
+              .join(" ")
           : "ws://127.0.0.1:* ws://localhost:*"),
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": google

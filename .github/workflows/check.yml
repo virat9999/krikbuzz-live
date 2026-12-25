@@ -25,17 +25,16 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run check
-      - name: Browser replay, saved score and responsive navigation
+      - name: Browser 13-destination, 5-theme, 10-viewport & live WS verification
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           EDGE_PATH: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
         run: |
-          foreach ($mode in '--access', '--rewind-fixture', '--outage') {
-            node scripts/offline.mjs $mode
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          node scripts/views.mjs --reading-fixture
+          New-Item -ItemType Directory -Force dist/lab51 | Out-Null
+          npm --prefix dist/lab51 install --no-save puppeteer-core@24.43.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-upgrade.mjs
       - name: Test PostgreSQL recovery and Redis outage on two hubs
         if: runner.os == 'Linux'
         run: |

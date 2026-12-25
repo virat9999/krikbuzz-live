@@ -234,11 +234,19 @@ export function useGame(saver: boolean) {
           show(viewOf(state.score, state.seq, recent, totals));
         }
         set("Syncing");
+        const rawWs = (
+          import.meta as unknown as {
+            env?: Record<string, string | undefined>;
+          }
+        ).env?.VITE_WS_ORIGIN;
+        const wsBase = rawWs
+          ? rawWs
+              .replace(/^https:\/\//, "wss://")
+              .replace(/^http:\/\//, "ws://")
+          : (location.protocol === "https:" ? "wss://" : "ws://") +
+            location.host;
         const socket = new WebSocket(
-          (location.protocol === "https:" ? "wss://" : "ws://") +
-            location.host +
-            "/ws?matchId=demo&since=" +
-            state.seq,
+          wsBase.replace(/\/$/, "") + "/ws?matchId=demo&since=" + state.seq,
         );
         ws = socket;
         let sent = 0,

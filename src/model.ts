@@ -3,6 +3,7 @@ export type Generate = (
   system: string,
   input: unknown,
   schema: unknown,
+  maxTokens?: number,
 ) => Promise<unknown>;
 const name = z
   .string()
@@ -91,7 +92,209 @@ export function localModel(
     }
   };
 }
+function stripMetaSchema(schema: unknown): Record<string, unknown> {
+  if (!schema || typeof schema !== "object") return {};
+  const copy = { ...(schema as Record<string, unknown>) };
+  delete copy.$schema;
+  return copy;
+}
+
+class RateLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RateLimitError";
+  }
+}
+
+export function geminiModel(
+  apiKey: string,
+  modelName = "gemini-2.5-flash",
+  request: typeof fetch = fetch,
+): Generate {
+  const model = z
+    .string()
+    .regex(/^[a-zA-Z0-9._-]+$/)
+    .max(96)
+    .parse(modelName);
+  let active = 0;
+  return async (system, input, format, maxTokens = 256) => {
+    if (active >= 4) throw Error("Gemini busy");
+    active++;
+    try {
+      const r = await request(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: system }] },
+            contents: [
+              { role: "user", parts: [{ text: JSON.stringify(input) }] },
+            ],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: Math.min(4096, Math.max(64, maxTokens)),
+              responseMimeType: "application/json",
+              responseJsonSchema: stripMetaSchema(format),
+            },
+          }),
+        },
+      );
+      if (r.status === 429) {
+        await r.body?.cancel();
+        throw new RateLimitError("Gemini quota exhausted");
+      }
+      const response = await readModelResponse(r, 64 * 1024);
+      const parsed = z
+        .object({
+          candidates: z
+            .array(
+              z.object({
+                finishReason: z.literal("STOP").optional(),
+                content: z.object({
+                  parts: z
+                    .array(z.object({ text: z.string().max(16384) }))
+                    .min(1),
+                }),
+              }),
+            )
+            .min(1),
+        })
+        .parse(response);
+      return JSON.parse(parsed.candidates[0]!.content.parts[0]!.text);
+    } finally {
+      active--;
+    }
+  };
+}
+
+export function groqModel(
+  apiKey: string,
+  modelName: string,
+  request: typeof fetch = fetch,
+): Generate {
+  const model = z
+    .string()
+    .regex(/^[a-zA-Z0-9._/-]+$/)
+    .max(128)
+    .parse(modelName);
+  let active = 0;
+  return async (system, input, format, maxTokens = 256) => {
+    if (active >= 4) throw Error("Groq busy");
+    active++;
+    try {
+      const r = await request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + apiKey,
+          },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            max_tokens: Math.min(4096, Math.max(64, maxTokens)),
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: "krikbuzz_output",
+                strict: false,
+                schema: stripMetaSchema(format),
+              },
+            },
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: JSON.stringify(input) },
+            ],
+          }),
+        },
+      );
+      if (r.status === 429) {
+        await r.body?.cancel();
+        throw new RateLimitError("Groq quota exhausted");
+      }
+      const response = await readModelResponse(r, 64 * 1024);
+      const parsed = z
+        .object({
+          choices: z
+            .array(
+              z.object({
+                finish_reason: z.literal("stop").optional(),
+                message: z.object({
+                  role: z.literal("assistant"),
+                  content: z.string().max(16384),
+                }),
+              }),
+            )
+            .min(1),
+        })
+        .parse(response);
+      return JSON.parse(parsed.choices[0]!.message.content);
+    } finally {
+      active--;
+    }
+  };
+}
+
+export function fallbackGenerate(
+  providers: { name: string; fn: Generate }[],
+  cooldownMs = 60_000,
+): Generate {
+  const blockedUntil = new Map<string, number>();
+  return async (system, input, schema, maxTokens) => {
+    const now = Date.now();
+    let lastError: unknown = Error("All AI providers unavailable");
+    for (const provider of providers) {
+      if ((blockedUntil.get(provider.name) ?? 0) > now) continue;
+      try {
+        return await provider.fn(system, input, schema, maxTokens);
+      } catch (err) {
+        lastError = err;
+        if (err instanceof RateLimitError) {
+          blockedUntil.set(provider.name, Date.now() + cooldownMs);
+        }
+      }
+    }
+    throw lastError;
+  };
+}
+
 export function configuredModel() {
+  const chain: { name: string; fn: Generate }[] = [];
+  if (process.env.GEMINI_API_KEY) {
+    chain.push({
+      name: "gemini",
+      fn: geminiModel(
+        process.env.GEMINI_API_KEY,
+        process.env.GEMINI_MODEL || "gemini-2.5-flash",
+      ),
+    });
+  }
+  if (process.env.GROQ_API_KEY) {
+    chain.push({
+      name: "groq-primary",
+      fn: groqModel(
+        process.env.GROQ_API_KEY,
+        process.env.GROQ_MODEL_PRIMARY || "openai/gpt-oss-20b",
+      ),
+    });
+    chain.push({
+      name: "groq-fallback",
+      fn: groqModel(
+        process.env.GROQ_API_KEY,
+        process.env.GROQ_MODEL_FALLBACK || "openai/gpt-oss-120b",
+      ),
+    });
+  }
+  if (chain.length) return fallbackGenerate(chain);
   if (!process.env.OLLAMA_MODEL) return undefined;
   if (process.env.KRIK_LOCAL_AI !== "1")
     throw Error("Local AI must be explicitly enabled");

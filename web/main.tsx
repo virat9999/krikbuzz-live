@@ -546,6 +546,7 @@ function App() {
             <span
               className="mobile-status-dot"
               data-online={online}
+              role="img"
               title={status}
               aria-label={status}
             />
@@ -596,50 +597,56 @@ function App() {
           </div>
         </header>
 
-        {/* Persistent Live-Score Ticker */}
-        {f && (
-          <div className="ticker" aria-label="Live score ticker">
-            <button
-              type="button"
-              className="ticker-chip"
-              onClick={() => navigate("/match/demo")}
-            >
-              <span
-                className="pill sim"
-                style={{ padding: "2px 6px", fontSize: 10 }}
-              >
-                SIM
-              </span>
-              <span>
-                {f.teams[0]} vs {f.teams[1]}
-              </span>
-              <strong>
-                {f.score} ({f.time})
-              </strong>
-            </button>
-            {(fixtures?.provider.live ?? []).map((m) => (
+        {/* Persistent Live-Score Ticker (reserve height before snapshot to prevent CLS) */}
+        <div className="ticker" aria-label="Live score ticker" aria-busy={!f}>
+          {f ? (
+            <>
               <button
-                key={m.id}
                 type="button"
                 className="ticker-chip"
-                onClick={() => navigate("/live")}
+                onClick={() => navigate("/match/demo")}
               >
                 <span
-                  className="pill live"
+                  className="pill sim"
                   style={{ padding: "2px 6px", fontSize: 10 }}
                 >
-                  LIVE
+                  SIM
                 </span>
-                <span>{m.name}</span>
-                {m.scores[0] && (
-                  <strong>
-                    {m.scores[0].r}/{m.scores[0].w} ({m.scores[0].o})
-                  </strong>
-                )}
+                <span>
+                  {f.teams[0]} vs {f.teams[1]}
+                </span>
+                <strong>
+                  {f.score} ({f.time})
+                </strong>
               </button>
-            ))}
-          </div>
-        )}
+              {(fixtures?.provider.live ?? []).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className="ticker-chip"
+                  onClick={() => navigate("/live")}
+                >
+                  <span
+                    className="pill live"
+                    style={{ padding: "2px 6px", fontSize: 10 }}
+                  >
+                    LIVE
+                  </span>
+                  <span>{m.name}</span>
+                  {m.scores[0] && (
+                    <strong>
+                      {m.scores[0].r}/{m.scores[0].w} ({m.scores[0].o})
+                    </strong>
+                  )}
+                </button>
+              ))}
+            </>
+          ) : (
+            <span className="ticker-chip muted" aria-hidden="true">
+              Loading live scores…
+            </span>
+          )}
+        </div>
 
         {/* Main Content */}
         <main className="page-main">

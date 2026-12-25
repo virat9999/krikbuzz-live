@@ -108,7 +108,7 @@ class RateLimitError extends Error {
 
 export function geminiModel(
   apiKey: string,
-  modelName = "gemini-2.5-flash",
+  modelName = "gemini-3.5-flash-lite",
   request: typeof fetch = fetch,
 ): Generate {
   const model = z
@@ -201,7 +201,8 @@ export function groqModel(
           body: JSON.stringify({
             model,
             temperature: 0,
-            max_tokens: Math.min(4096, Math.max(64, maxTokens)),
+            reasoning_effort: "low",
+            max_tokens: Math.min(4096, Math.max(512, maxTokens)),
             response_format: {
               type: "json_schema",
               json_schema: {
@@ -274,7 +275,7 @@ export function configuredModel() {
       name: "gemini",
       fn: geminiModel(
         process.env.GEMINI_API_KEY,
-        process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       ),
     });
   }

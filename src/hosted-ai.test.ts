@@ -31,7 +31,7 @@ test("geminiModel sends x-goog-api-key header, strips $schema, and parses struct
     );
   }) as typeof fetch;
 
-  const gen = geminiModel("secret-key", "gemini-2.5-flash", mockFetch);
+  const gen = geminiModel("secret-key", "gemini-3.5-flash-lite", mockFetch);
   const out = await gen(
     "sys",
     { q: "sixes" },
@@ -45,7 +45,7 @@ test("geminiModel sends x-goog-api-key header, strips $schema, and parses struct
 
 test("fallbackGenerate routes Gemini -> Groq 20B -> Groq 120B and cools down on 429", async () => {
   const calls: string[] = [];
-  const gemini = geminiModel("g-key", "gemini-2.5-flash", (async () => {
+  const gemini = geminiModel("g-key", "gemini-3.5-flash-lite", (async () => {
     calls.push("gemini");
     return new Response("quota", { status: 429 });
   }) as typeof fetch);

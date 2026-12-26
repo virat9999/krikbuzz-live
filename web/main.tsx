@@ -598,7 +598,12 @@ function App() {
         </header>
 
         {/* Persistent Live-Score Ticker (reserve height before snapshot to prevent CLS) */}
-        <div className="ticker" aria-label="Live score ticker" aria-busy={!f}>
+        <div
+          className="ticker"
+          role="region"
+          aria-label="Live score ticker"
+          aria-busy={!f}
+        >
           {f ? (
             <>
               <button

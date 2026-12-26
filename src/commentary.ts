@@ -92,8 +92,8 @@ returning j.seq::float8 as seq,j.lease,j.attempts,b.payload`);
 export async function processBatch(
   db: Database,
   generate: Generate,
-  batchSize = 40,
-  maxWaitMs = 90_000,
+  batchSize = 35,
+  maxWaitMs = 87_500,
 ) {
   const ready = await db.query<{ count: number; oldest_ms: number | null }>(
     `select count(*)::int as count,
@@ -223,7 +223,7 @@ export async function work(
   );
   const maxWaitMs = Math.max(
     1000,
-    Number(process.env.KRIK_COMMENTARY_WAIT_MS || 90_000),
+    Number(process.env.KRIK_COMMENTARY_WAIT_MS || 87_500),
   );
   while (!signal.aborted) {
     await summarizeOne(db, generate).catch(() =>

@@ -180,13 +180,21 @@ export function ScoreHero({
       )}
 
       <div>
-        <div className="balls-strip" aria-label="Recent deliveries">
+        <div
+          className="balls-strip"
+          role="group"
+          aria-label="Recent deliveries"
+        >
           {f.balls.map((ball, i) => {
             const targetSeq = f.seq - f.balls.length + i + 1;
             return (
               <React.Fragment key={targetSeq}>
                 {f.breaks.includes(i) && (
-                  <span className="ball-divider" aria-label="End of over">
+                  <span
+                    className="ball-divider"
+                    role="separator"
+                    aria-label="End of over"
+                  >
                     |
                   </span>
                 )}

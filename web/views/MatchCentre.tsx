@@ -50,7 +50,11 @@ export function MatchCentre({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* Sticky compact score bar for mobile/tablet scrolling */}
-      <div className="sticky-score" aria-label="Pinned match score">
+      <div
+        className="sticky-score"
+        role="region"
+        aria-label="Pinned match score"
+      >
         <span className="tabular">
           <b>{f.teams[0]}</b> {f.score} ({f.time} ov)
         </span>
@@ -59,7 +63,7 @@ export function MatchCentre({
 
       <ScoreHero f={f} flash={flash} saving={saving} onSeek={onSeek} />
 
-      <div className="btn-row" aria-label="Contextual smart tools">
+      <div className="btn-row" role="group" aria-label="Contextual smart tools">
         <button
           type="button"
           className="btn small"

@@ -67,21 +67,35 @@ export async function selectHighlights(
   return selection.choices.map((i) => candidates[i]!);
 }
 
+export async function claimPendingSummaries(
+  db: Database,
+  max = 3,
+): Promise<PendingSummary[]> {
+  const { rows } = await db.query(
+    `with candidate as (
+select match_id,game,innings from innings_summaries where match_id='demo' and highlights is null and attempts<5 and available_at<=clock_timestamp()
+order by available_at limit $1 for update skip locked)
+update innings_summaries s set attempts=attempts+1,available_at=clock_timestamp()+interval '90 seconds'
+from candidate c where s.match_id=c.match_id and s.game=c.game and s.innings=c.innings returning s.final_seq::float8 as seq,s.attempts`,
+    [Math.max(1, Math.min(5, Math.floor(max)))],
+  );
+  const claimed: PendingSummary[] = [];
+  for (const row of rows) {
+    const { seq, attempts } = z
+      .object({ seq: z.int(), attempts: z.int() })
+      .parse(row);
+    const h = await history(db, seq);
+    if (!h) continue;
+    claimed.push({ seq, attempts, candidates: summaryCandidates(h) });
+  }
+  return claimed;
+}
+
 export async function claimPendingSummary(
   db: Database,
 ): Promise<PendingSummary | null> {
-  const { rows } = await db.query(`with candidate as (
-select match_id,game,innings from innings_summaries where match_id='demo' and highlights is null and attempts<5 and available_at<=clock_timestamp()
-order by available_at limit 1 for update skip locked)
-update innings_summaries s set attempts=attempts+1,available_at=clock_timestamp()+interval '60 seconds'
-from candidate c where s.match_id=c.match_id and s.game=c.game and s.innings=c.innings returning s.final_seq::float8 as seq,s.attempts`);
-  if (!rows.length) return null;
-  const { seq, attempts } = z
-    .object({ seq: z.int(), attempts: z.int() })
-    .parse(rows[0]);
-  const h = await history(db, seq);
-  if (!h) throw Error("Missing final ball");
-  return { seq, attempts, candidates: summaryCandidates(h) };
+  const list = await claimPendingSummaries(db, 1);
+  return list[0] ?? null;
 }
 
 export async function storePendingSummary(

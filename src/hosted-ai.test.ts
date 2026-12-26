@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fallbackGenerate, geminiModel, groqModel } from "./model.js";
 import { processBatch } from "./commentary.js";
+import { consumeDailyQuota, consumeMinuteQuota, pacificDay } from "./limits.js";
 import { localDatabase } from "./database.js";
 import { snapshot, writeBall } from "./store.js";
 
@@ -171,15 +172,23 @@ test("processBatch enforces persistent daily quota and piggybacks pending inning
           outcome: string | number;
           fact: string;
         }[];
-        summary?: { seq: number; candidates: { seq: number; text: string }[] };
+        summaries?: {
+          seq: number;
+          candidates: { seq: number; text: string }[];
+        }[];
       };
       return {
         items: data.deliveries.map((d) => ({
           seq: d.seq,
           line: `${d.bowler} delivers to ${d.batter}: ${d.fact}.`,
         })),
-        ...(data.summary
-          ? { summary: { seq: data.summary.seq, choices: [0, 1, 2] } }
+        ...(data.summaries?.length
+          ? {
+              summaries: data.summaries.map((s) => ({
+                seq: s.seq,
+                choices: [0, 1, 2],
+              })),
+            }
           : {}),
       };
     },
@@ -234,4 +243,80 @@ test("fallbackGenerate skips providers whose maxTokensCap is exceeded by a large
   ]);
   await assert.rejects(gen("sys", {}, { type: "object" }, 7680));
   assert.deepEqual(called, ["gemini"]);
+});
+
+test("commentary quota exhaustion does not touch interactive reserve; PT day resets cleanly; 3 summaries drain in 1 batch", async (t) => {
+  const db = await localDatabase();
+  t.after(() => db.close());
+
+  // 1. PT-day rollover boundary (PST = UTC-8 in December)
+  assert.equal(pacificDay(new Date("2026-12-26T07:59:59Z")), "2026-12-25");
+  assert.equal(pacificDay(new Date("2026-12-26T08:00:01Z")), "2026-12-26");
+
+  // 2. Exhaust commentary quota; interactive reserve stays untouched
+  assert.equal(await consumeDailyQuota(db, "commentary", 1), true);
+  assert.equal(await consumeDailyQuota(db, "commentary", 1), false);
+  assert.equal(await consumeDailyQuota(db, "interactive", 120), true);
+  assert.equal(await consumeMinuteQuota(db, "gemini-rpm", 2), true);
+  assert.equal(await consumeMinuteQuota(db, "gemini-rpm", 2), true);
+  assert.equal(await consumeMinuteQuota(db, "gemini-rpm", 2), false);
+
+  // 3. Roll forward through 3 completed innings (rapid collapses) and drain ALL 3 summaries in 1 batch
+  let pendingSum = 0;
+  for (let i = 0; i < 650; i++) {
+    await db.exec(
+      "update matches set next_due_at=clock_timestamp()-interval '1 second' where id='demo'",
+    );
+    await writeBall(db, (await snapshot(db)).seq);
+    pendingSum = Number(
+      (
+        await db.query<{ c: number }>(
+          "select count(*)::int as c from innings_summaries where highlights is null",
+        )
+      ).rows[0]?.c ?? 0,
+    );
+    if (pendingSum >= 3) break;
+  }
+  assert(pendingSum >= 3, `expected >=3 pending summaries, got ${pendingSum}`);
+  let calls = 0;
+  const st = await processBatch(
+    db,
+    async (_sys, input) => {
+      calls++;
+      const data = input as {
+        deliveries: {
+          seq: number;
+          batter: string;
+          bowler: string;
+          fact: string;
+        }[];
+        summaries?: {
+          seq: number;
+          candidates: { seq: number; text: string }[];
+        }[];
+      };
+      return {
+        items: data.deliveries.map((d) => ({
+          seq: d.seq,
+          line: `${d.bowler} delivers to ${d.batter}: ${d.fact}.`,
+        })),
+        summaries: (data.summaries ?? []).map((s) => ({
+          seq: s.seq,
+          choices: [0, 1, 2],
+        })),
+      };
+    },
+    3,
+    0,
+  );
+  assert.equal(st, "stored");
+  assert.equal(calls, 1);
+  const doneSum = Number(
+    (
+      await db.query<{ c: number }>(
+        "select count(*)::int as c from innings_summaries where highlights is not null",
+      )
+    ).rows[0]?.c ?? 0,
+  );
+  assert.equal(doneSum, 3);
 });

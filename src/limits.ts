@@ -73,3 +73,38 @@ export async function consumeDailyQuota(
     return result.rows.length === 1;
   });
 }
+
+/**
+ * Persistent cross-instance 1-minute sliding-window AI RPM counter stored in request_budgets.
+ */
+export async function consumeMinuteQuota(
+  db: Database,
+  bucket: string,
+  limit: number,
+): Promise<boolean> {
+  const subject = `ai-rpm:${bucket}`;
+  return db.transaction(async (tx) => {
+    await tx.query(
+      "insert into request_budgets(subject,expires_at) values($1,clock_timestamp()+interval '2 minutes') on conflict do nothing",
+      [subject],
+    );
+    await tx.query(
+      "select subject from request_budgets where subject=$1 for update",
+      [subject],
+    );
+    const result = await tx.query(
+      `with recent as (
+        select array(select stamp from unnest(hits) as stamp where stamp>statement_timestamp()-interval '1 minute') as kept
+        from request_budgets where subject=$1
+      )
+      update request_budgets
+      set hits=array_append(recent.kept,statement_timestamp()),
+          expires_at=statement_timestamp()+interval '2 minutes'
+      from recent
+      where subject=$1 and cardinality(recent.kept)<$2
+      returning subject`,
+      [subject, Math.max(0, Math.floor(limit))],
+    );
+    return result.rows.length === 1;
+  });
+}

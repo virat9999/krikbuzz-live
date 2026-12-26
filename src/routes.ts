@@ -1,7 +1,8 @@
 import { accounts, cookieOptions, sessionCookieName } from "./accounts.js";
 import { pushConfig, registerPush } from "./push.js";
 import { form } from "./form.js";
-import { classifier, configuredModel } from "./model.js";
+import { classifier, configuredModel, type Generate } from "./model.js";
+import { consumeDailyQuota, consumeMinuteQuota } from "./limits.js";
 import { z } from "zod";
 import { askMatch } from "./ask.js";
 import { history } from "./history.js";
@@ -26,7 +27,26 @@ export function mutations(app: express.Express, db: Database) {
       })
       .catch(next);
   });
-  const generate = configuredModel();
+  const rawGenerate = configuredModel();
+  // Isolate interactive Ask/Moderation budget (120 RPD reserve) and shared RPM (12) when Gemini is active.
+  const interactiveDailyLimit = Number(
+    process.env.KRIK_AI_INTERACTIVE_DAILY_LIMIT || 120,
+  );
+  const rpmLimit = Number(process.env.KRIK_AI_RPM_LIMIT || 12);
+  const generate: Generate | undefined =
+    rawGenerate && process.env.GEMINI_API_KEY
+      ? async (system, input, schema, maxTokens) => {
+          const rpmOk = await consumeMinuteQuota(db, "gemini-rpm", rpmLimit);
+          if (!rpmOk) throw Error("Interactive AI RPM limit reached");
+          const rpdOk = await consumeDailyQuota(
+            db,
+            "interactive",
+            interactiveDailyLimit,
+          );
+          if (!rpdOk) throw Error("Interactive AI daily reserve exhausted");
+          return rawGenerate(system, input, schema, maxTokens);
+        }
+      : rawGenerate;
   // Bind approval to the reviewed model. Changing the model pauses public posting.
   const moderate =
     generate &&

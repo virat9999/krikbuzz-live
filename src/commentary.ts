@@ -1,11 +1,11 @@
 import {
-  claimPendingSummary,
+  claimPendingSummaries,
   releasePendingSummary,
   storePendingSummary,
   summarizeOne,
   type PendingSummary,
 } from "./summary.js";
-import { consumeDailyQuota } from "./limits.js";
+import { consumeDailyQuota, consumeMinuteQuota } from "./limits.js";
 import { z } from "zod";
 import { outcome } from "./cricket.js";
 import type { Database } from "./db.js";
@@ -183,7 +183,7 @@ export async function processBatch(
   generate: Generate,
   batchSize = 120,
   maxWaitMs = 297_500,
-  options?: { dailyCommentaryLimit?: number },
+  options?: { dailyCommentaryLimit?: number; rpmLimit?: number },
 ) {
   const ready = await db.query<{ count: number; oldest_ms: number | null }>(
     `select count(*)::int as count,
@@ -195,15 +195,6 @@ export async function processBatch(
   const oldestMs = Number(ready.rows[0]?.oldest_ms ?? 0);
   if (!count) return "idle";
   if (count < batchSize && oldestMs < maxWaitMs) return "waiting";
-
-  if (options?.dailyCommentaryLimit !== undefined) {
-    const ok = await consumeDailyQuota(
-      db,
-      "commentary",
-      options.dailyCommentaryLimit,
-    );
-    if (!ok) return "quota";
-  }
 
   const claim = await db.query(
     `with candidate as (
@@ -220,10 +211,6 @@ export async function processBatch(
   );
   if (!claim.rows.length) return "idle";
 
-  const pendingSummary: PendingSummary | null = await claimPendingSummary(
-    db,
-  ).catch(() => null);
-
   const jobs = z
     .array(
       z.object({
@@ -234,6 +221,41 @@ export async function processBatch(
       }),
     )
     .parse(claim.rows);
+
+  async function releaseJobsWithoutPenalty() {
+    for (const job of jobs) {
+      await db.query(
+        "update commentary_jobs set lease=null,attempts=greatest(0,attempts-1),available_at=clock_timestamp() where match_id='demo' and seq=$1 and lease=$2",
+        [job.seq, job.lease],
+      );
+    }
+  }
+
+  // Enforce RPM and daily quota AFTER claiming jobs so concurrent empty claims never leak quota slots.
+  if (options?.rpmLimit !== undefined) {
+    const rpmOk = await consumeMinuteQuota(db, "gemini-rpm", options.rpmLimit);
+    if (!rpmOk) {
+      await releaseJobsWithoutPenalty();
+      return "quota";
+    }
+  }
+  if (options?.dailyCommentaryLimit !== undefined) {
+    const ok = await consumeDailyQuota(
+      db,
+      "commentary",
+      options.dailyCommentaryLimit,
+    );
+    if (!ok) {
+      await releaseJobsWithoutPenalty();
+      return "quota";
+    }
+  }
+
+  // Drain up to 3 pending innings summaries inside the same request so rapid collapses cannot pile up.
+  const pendingSummaries: PendingSummary[] = await claimPendingSummaries(
+    db,
+    3,
+  ).catch(() => []);
 
   const bySeq = new Map<number, (typeof jobs)[number]>();
   const compact = jobs.map((job) => {
@@ -247,7 +269,8 @@ export async function processBatch(
     };
   });
 
-  const batchSchema = pendingSummary
+  const summaryBySeq = new Map(pendingSummaries.map((p) => [p.seq, p]));
+  const batchSchema = pendingSummaries.length
     ? z.strictObject({
         items: z.array(
           z.strictObject({
@@ -255,18 +278,13 @@ export async function processBatch(
             line: z.string().min(12).max(180),
           }),
         ),
-        summary: z
-          .strictObject({
-            seq: z.literal(pendingSummary.seq),
-            choices: z
-              .array(
-                z
-                  .int()
-                  .min(0)
-                  .max(pendingSummary.candidates.length - 1),
-              )
-              .length(3),
-          })
+        summaries: z
+          .array(
+            z.strictObject({
+              seq: z.int().positive(),
+              choices: z.array(z.int().nonnegative()).length(3),
+            }),
+          )
           .optional(),
       })
     : z.strictObject({
@@ -278,22 +296,22 @@ export async function processBatch(
         ),
       });
 
-  const payload = pendingSummary
+  const payload = pendingSummaries.length
     ? {
         deliveries: compact,
-        summary: {
-          seq: pendingSummary.seq,
-          candidates: pendingSummary.candidates,
-        },
+        summaries: pendingSummaries.map((p) => ({
+          seq: p.seq,
+          candidates: p.candidates,
+        })),
       }
     : { deliveries: compact };
 
-  const prompt = pendingSummary
-    ? "For each delivery in deliveries, write one original, concise cricket commentary sentence (6–22 words) based ONLY on that single delivery's facts. Mention exact batter and bowler labels and exact outcome. Never mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy each exact seq. Also pick three distinct zero-based highlight indexes from summary.candidates for summary.seq. Output JSON {items:[{seq,line}],summary:{seq,choices:[i0,i1,i2]}}."
+  const prompt = pendingSummaries.length
+    ? "For each delivery in deliveries, write one original, concise cricket commentary sentence (6–22 words) based ONLY on that single delivery's facts. Mention exact batter and bowler labels and exact outcome. Never mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy each exact seq. Also for each entry in summaries, pick three distinct zero-based highlight indexes from its candidates array. Output JSON {items:[{seq,line}],summaries:[{seq,choices:[i0,i1,i2]}]}."
     : "For each delivery in deliveries, write one original, concise cricket commentary sentence (6–22 words) based ONLY on that single delivery's facts. Mention exact batter and bowler labels and exact outcome. Never mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy each exact seq. Output JSON {items:[{seq,line}]} containing every delivery once.";
 
   let returned: { seq: number; line: string }[] = [];
-  let summaryChoices: number[] | undefined;
+  let returnedSummaries: { seq: number; choices: number[] }[] = [];
   try {
     const raw = await generate(
       prompt,
@@ -301,18 +319,18 @@ export async function processBatch(
       z.toJSONSchema(batchSchema),
       Math.min(
         16384,
-        Math.max(512, jobs.length * 64 + (pendingSummary ? 128 : 0)),
+        Math.max(512, jobs.length * 64 + pendingSummaries.length * 96),
       ),
     );
     const parsed = batchSchema.parse(raw) as {
       items: { seq: number; line: string }[];
-      summary?: { seq: number; choices: number[] };
+      summaries?: { seq: number; choices: number[] }[];
     };
     returned = parsed.items;
-    summaryChoices = parsed.summary?.choices;
+    returnedSummaries = parsed.summaries ?? [];
   } catch {
-    if (pendingSummary)
-      await releasePendingSummary(db, pendingSummary).catch(() => {});
+    for (const p of pendingSummaries)
+      await releasePendingSummary(db, p).catch(() => {});
     for (const job of jobs) {
       await db.query(
         "update commentary_jobs set lease=null,available_at=clock_timestamp()+$3 * interval '1 second' where match_id='demo' and seq=$1 and lease=$2",
@@ -322,14 +340,17 @@ export async function processBatch(
     return "rejected";
   }
 
-  if (pendingSummary) {
-    const savedSummary = summaryChoices
-      ? await storePendingSummary(db, pendingSummary, summaryChoices).catch(
-          () => false,
-        )
+  const choicesBySeq = new Map<number, number[]>();
+  for (const s of returnedSummaries) {
+    if (summaryBySeq.has(s.seq) && !choicesBySeq.has(s.seq))
+      choicesBySeq.set(s.seq, s.choices);
+  }
+  for (const p of pendingSummaries) {
+    const choices = choicesBySeq.get(p.seq);
+    const savedSummary = choices
+      ? await storePendingSummary(db, p, choices).catch(() => false)
       : false;
-    if (!savedSummary)
-      await releasePendingSummary(db, pendingSummary).catch(() => {});
+    if (!savedSummary) await releasePendingSummary(db, p).catch(() => {});
   }
 
   const matched = new Map<number, string>();
@@ -390,6 +411,13 @@ export async function work(
     Number.isFinite(dailyLimitEnv) && dailyLimitEnv > 0
       ? Math.floor(dailyLimitEnv)
       : undefined;
+  const rpmLimitEnv = Number(process.env.KRIK_AI_RPM_LIMIT || 0);
+  const rpmLimit =
+    Number.isFinite(rpmLimitEnv) && rpmLimitEnv > 0
+      ? Math.floor(rpmLimitEnv)
+      : process.env.GEMINI_API_KEY
+        ? 12
+        : undefined;
   while (!signal.aborted) {
     // In batch mode (>1), pending innings summaries piggyback inside processBatch to save ~270 RPD.
     if (batchSize <= 1) {
@@ -401,6 +429,7 @@ export async function work(
       batchSize > 1
         ? await processBatch(db, generate, batchSize, maxWaitMs, {
             dailyCommentaryLimit,
+            rpmLimit,
           })
         : await processOne(db, generate);
     if (result === "rejected")

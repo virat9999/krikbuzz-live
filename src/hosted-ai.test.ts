@@ -98,13 +98,25 @@ test("processBatch validates each delivery independently and retries rejected ro
     db,
     async (_sys, input) => {
       const { deliveries } = input as {
-        deliveries: { seq: number; options: string[] }[];
+        deliveries: {
+          seq: number;
+          batter: string;
+          bowler: string;
+          outcome: string | number;
+          fact: string;
+        }[];
       };
       return {
         items: [
-          { seq: deliveries[0]!.seq, line: deliveries[0]!.options[0]! },
+          {
+            seq: deliveries[0]!.seq,
+            line: `${deliveries[0]!.bowler} keeps it tight to ${deliveries[0]!.batter} for a ${deliveries[0]!.outcome === 0 ? "dot ball" : deliveries[0]!.fact}.`,
+          },
           { seq: deliveries[1]!.seq, line: "HALLUCINATED COMMENTARY" },
-          { seq: deliveries[2]!.seq, line: deliveries[2]!.options[1]! },
+          {
+            seq: deliveries[2]!.seq,
+            line: `${deliveries[2]!.batter} meets ${deliveries[2]!.bowler}'s delivery: ${deliveries[2]!.fact}.`,
+          },
         ],
       };
     },

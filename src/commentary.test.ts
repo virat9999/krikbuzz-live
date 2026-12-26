@@ -5,12 +5,47 @@ import { localDatabase } from "./database.js";
 import { writeBall } from "./store.js";
 import { createApp } from "./app.js";
 import { once } from "node:events";
-import { processOne, describe } from "./commentary.js";
+import { processOne, describe, validateCommentaryLine } from "./commentary.js";
 test("commentary fixture rejects invention, stale lease and wrong sequence without holding score", async (t) => {
   const db = await localDatabase();
   t.after(() => db.close());
   const ball = await writeBall(db, 0);
-  const valid = { seq: 1, line: "Bowler 1 to Batter 1, a dot ball." };
+  const valid = {
+    seq: 1,
+    line: "Bowler 1 keeps it tight and Batter 1 defends for a dot ball.",
+  };
+  assert.equal(
+    validateCommentaryLine(valid.line, {
+      seq: 1,
+      batter: 0,
+      bowler: 0,
+      value: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    validateCommentaryLine("Batter 2 hits Bowler 1 for a dot ball.", {
+      seq: 1,
+      batter: 0,
+      bowler: 0,
+      value: 0,
+    }),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Batter 1 hits Bowler 1 for a dot ball at 145 kph.",
+      { seq: 1, batter: 0, bowler: 0, value: 0 },
+    ),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Batter 1 faces Bowler 1 for a dot ball https://spam.invalid",
+      { seq: 1, batter: 0, bowler: 0, value: 0 },
+    ),
+    false,
+  );
   await assert.rejects(describe(ball, async () => ({ ...valid, seq: 2 })));
   assert.equal(
     await processOne(db, async () => ({ seq: 1, line: "A massive six!" })),

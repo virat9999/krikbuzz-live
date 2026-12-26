@@ -10,44 +10,118 @@ const delivery = z.object({
   bowler: z.int().min(0).max(4),
   value: outcome,
 });
-function allowedLines(b: z.infer<typeof delivery>) {
-  const facts = {
-    0: ["a dot ball", "no runs"],
-    1: ["one run", "a single"],
-    2: ["two runs", "a pair of runs"],
-    3: ["three runs", "a triple"],
-    4: ["four runs", "a boundary for four"],
-    6: ["six runs", "a six"],
-    wide: ["a wide", "one extra for a wide"],
-    noBall: ["a no-ball", "one extra for a no-ball"],
-    wicket: ["a wicket", "the batter is out"],
-  }[b.value];
-  const a = "Batter " + (b.batter + 1),
-    arm = "Bowler " + (b.bowler + 1);
-  return {
-    a,
-    arm,
-    lines: facts.flatMap((f) => [
-      a + " faces " + arm + ": " + f + ".",
-      arm + " to " + a + ", " + f + ".",
-      f[0]!.toUpperCase() + f.slice(1) + " as " + a + " faces " + arm + ".",
-    ]),
-  };
+const OUTCOME_RULES: Record<
+  z.infer<typeof delivery>["value"],
+  { fact: string; must: RegExp; forbid: RegExp }
+> = {
+  0: {
+    fact: "dot ball (0 runs)",
+    must: /\b(dot|no run|zero|scoreless|tight|defend(?:s|ed|ing)?|beaten|blocked|watchful)\b/i,
+    forbid:
+      /\b(four|4|six|6|maximum|boundary|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|single|1 run|two|2 runs|double|brace|three|3 runs|triple|fifty|century|hat[- ]trick)\b/i,
+  },
+  1: {
+    fact: "single (1 run)",
+    must: /\b(single|one run|1 run|one|rotated?|nudged for one|pinch(?:ed)? one|works? it away for one)\b/i,
+    forbid:
+      /\b(dot ball|no run|zero runs|four|4|six|6|maximum|boundary|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|two|2 runs|double|brace|three|3 runs|triple|fifty|century|hat[- ]trick)\b/i,
+  },
+  2: {
+    fact: "two runs (2 runs)",
+    must: /\b(two|2 runs?|pair|brace|double|couple)\b/i,
+    forbid:
+      /\b(dot ball|no run|zero runs|four|4|six|6|maximum|boundary|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|single|1 run|three|3 runs|triple|fifty|century|hat[- ]trick)\b/i,
+  },
+  3: {
+    fact: "three runs (3 runs)",
+    must: /\b(three|3 runs?|triple)\b/i,
+    forbid:
+      /\b(dot ball|no run|zero runs|four|4|six|6|maximum|boundary|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|single|1 run|two|2 runs|double|brace|fifty|century|hat[- ]trick)\b/i,
+  },
+  4: {
+    fact: "four runs (boundary)",
+    must: /\b(four|4 runs?|boundary|ropes)\b/i,
+    forbid:
+      /\b(dot ball|no run|six|6|maximum|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|fifty|century|hat[- ]trick)\b/i,
+  },
+  6: {
+    fact: "six runs (maximum)",
+    must: /\b(six|6 runs?|maximum)\b/i,
+    forbid:
+      /\b(dot ball|no run|four|4|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|no[- ]ball|fifty|century|hat[- ]trick)\b/i,
+  },
+  wide: {
+    fact: "wide (1 extra run)",
+    must: /\bwide\b/i,
+    forbid:
+      /\b(dot ball|four|4|six|6|maximum|wicket|dismiss(?:ed)?|caught|bowled|gone|no[- ]ball|fifty|century|hat[- ]trick)\b/i,
+  },
+  noBall: {
+    fact: "no-ball (1 extra run)",
+    must: /\b(no[- ]ball|overstep(?:s|ped)?)\b/i,
+    forbid:
+      /\b(dot ball|four|4|six|6|maximum|wicket|dismiss(?:ed)?|caught|bowled|gone|wide|fifty|century|hat[- ]trick)\b/i,
+  },
+  wicket: {
+    fact: "wicket (batter out)",
+    must: /\b(wicket|out|dismiss(?:ed|al)?|bowled|caught|gone|strikes|breakthrough)\b/i,
+    forbid:
+      /\b(four|4|six|6|maximum|wide|no[- ]ball|fifty|century|hat[- ]trick)\b/i,
+  },
+};
+
+export function validateCommentaryLine(
+  raw: string,
+  b: z.infer<typeof delivery>,
+): boolean {
+  const line = raw.trim();
+  if (line.length < 12 || line.length > 180) return false;
+  if (/[\r\n\t]|https?:\/\/|www\.|`|\*/i.test(line)) return false;
+  const batterNum = b.batter + 1;
+  const bowlerNum = b.bowler + 1;
+  const mentionsBatter = new RegExp(`\\bbatter\\s+${batterNum}\\b`, "i").test(
+    line,
+  );
+  const mentionsBowler = new RegExp(`\\bbowler\\s+${bowlerNum}\\b`, "i").test(
+    line,
+  );
+  if (!mentionsBatter || !mentionsBowler) return false;
+  for (const m of line.matchAll(/\bbatter\s+(\d+)\b/gi)) {
+    if (Number(m[1]) !== batterNum) return false;
+  }
+  for (const m of line.matchAll(/\bbowler\s+(\d+)\b/gi)) {
+    if (Number(m[1]) !== bowlerNum) return false;
+  }
+  // Reject any unexpected numeric milestones/totals beyond the delivery's own outcome/entity IDs.
+  const allowedNums = new Set([batterNum, bowlerNum]);
+  if (typeof b.value === "number") allowedNums.add(b.value);
+  else if (b.value === "wide" || b.value === "noBall") allowedNums.add(1);
+  for (const m of line.matchAll(/\b\d+\b/g)) {
+    if (!allowedNums.has(Number(m[0]))) return false;
+  }
+  const rule = OUTCOME_RULES[b.value];
+  return rule.must.test(line) && !rule.forbid.test(line);
 }
+
 export async function describe(input: unknown, generate: Generate) {
   const b = delivery.parse(input);
-  const { a, arm, lines } = allowedLines(b);
+  const a = "Batter " + (b.batter + 1);
+  const arm = "Bowler " + (b.bowler + 1);
+  const fact = OUTCOME_RULES[b.value].fact;
   const response = z.strictObject({
     seq: z.literal(b.seq),
-    line: z.enum(lines as [string, ...string[]]),
+    line: z.string().min(12).max(180),
   });
-  return response.parse(
+  const parsed = response.parse(
     await generate(
-      "Write a single concise cricket commentary line from this delivery only. Use one of the exact factual lines permitted by the response schema. Copy seq.",
-      { seq: b.seq, batter: a, bowler: arm, outcome: b.value },
+      "Write one original, concise cricket commentary sentence (6–24 words) using only the given delivery facts. Mention the exact batter label and bowler label, state the exact outcome, and do not invent scores, totals, wickets, milestones, fielders, speeds or extra events. Copy seq. Return JSON {seq,line}.",
+      { seq: b.seq, batter: a, bowler: arm, outcome: b.value, fact },
       z.toJSONSchema(response),
     ),
-  ).line;
+  );
+  if (!validateCommentaryLine(parsed.line, b))
+    throw Error("Commentary failed factual validation");
+  return parsed.line.trim();
 }
 export async function processOne(db: Database, generate: Generate) {
   const claim = await db.query(`with candidate as (
@@ -132,34 +206,33 @@ export async function processBatch(
     )
     .parse(claim.rows);
 
-  const bySeq = new Map<
-    number,
-    { job: (typeof jobs)[number]; allowed: Set<string> }
-  >();
+  const bySeq = new Map<number, (typeof jobs)[number]>();
   const compact = jobs.map((job) => {
-    const info = allowedLines(job.payload);
-    bySeq.set(job.seq, { job, allowed: new Set(info.lines) });
+    bySeq.set(job.seq, job);
     return {
       seq: job.seq,
-      batter: info.a,
-      bowler: info.arm,
+      batter: "Batter " + (job.payload.batter + 1),
+      bowler: "Bowler " + (job.payload.bowler + 1),
       outcome: job.payload.value,
-      options: info.lines,
+      fact: OUTCOME_RULES[job.payload.value].fact,
     };
   });
 
   const batchSchema = z.strictObject({
     items: z.array(
-      z.strictObject({ seq: z.int().positive(), line: z.string() }),
+      z.strictObject({
+        seq: z.int().positive(),
+        line: z.string().min(12).max(180),
+      }),
     ),
   });
   let returned: z.infer<typeof batchSchema>["items"] = [];
   try {
     const raw = await generate(
-      "For each delivery in deliveries, choose exactly one string from that delivery's options array and copy its exact seq. Output JSON {items:[{seq,line}]} containing every delivery once. Do not invent facts or swap seq values.",
+      "For each delivery in deliveries, write one original, natural cricket commentary sentence (6–24 words) using only that delivery's facts. Mention both the exact batter label and bowler label, state the exact outcome accurately, vary phrasing naturally across balls, and never invent totals, milestones, fielders, speeds or extra events. Copy each exact seq. Output JSON {items:[{seq,line}]} containing every delivery once.",
       { deliveries: compact },
       z.toJSONSchema(batchSchema),
-      Math.min(4096, Math.max(512, jobs.length * 48)),
+      Math.min(4096, Math.max(512, jobs.length * 64)),
     );
     returned = batchSchema.parse(raw).items;
   } catch {
@@ -174,14 +247,14 @@ export async function processBatch(
 
   const matched = new Map<number, string>();
   for (const item of returned) {
-    const entry = bySeq.get(item.seq);
+    const job = bySeq.get(item.seq);
     if (
-      entry &&
-      entry.job.payload.seq === item.seq &&
+      job &&
+      job.payload.seq === item.seq &&
       !matched.has(item.seq) &&
-      entry.allowed.has(item.line)
+      validateCommentaryLine(item.line, job.payload)
     ) {
-      matched.set(item.seq, item.line);
+      matched.set(item.seq, item.line.trim());
     }
   }
 

@@ -55,7 +55,9 @@ export type AccountsConfig = {
   googleKeys?: JWTVerifyGetKey;
   mailOrigin?: string;
   resendApiKey?: string;
+  brevoApiKey?: string;
   mailFrom?: string;
+  mailFetch?: typeof fetch;
 };
 
 type AccountDetails = {
@@ -95,9 +97,21 @@ export function accounts(
   const client = config.googleClientId ?? process.env.GOOGLE_CLIENT_ID;
   const keys = config.googleKeys ?? googleKeys;
   const resendApiKey = config.resendApiKey ?? process.env.RESEND_API_KEY;
+  const brevoApiKey = config.brevoApiKey ?? process.env.BREVO_API_KEY;
   const mailFrom = config.mailFrom ?? process.env.MAIL_FROM;
   const mailOrigin = config.mailOrigin ?? process.env.PUBLIC_ORIGIN;
-  const mailReady = Boolean(resendApiKey && mailFrom && mailOrigin);
+  const mailFetch = config.mailFetch ?? fetch;
+  const mailProvider =
+    process.env.MAIL_PROVIDER === "brevo"
+      ? brevoApiKey
+        ? "brevo"
+        : null
+      : resendApiKey
+        ? "resend"
+        : brevoApiKey
+          ? "brevo"
+          : null;
+  const mailReady = Boolean(mailProvider && mailFrom && mailOrigin);
   const current = (req: Request) =>
     auth.current(req.headers.authorization, req.headers.cookie);
 
@@ -420,7 +434,7 @@ export function accounts(
         return res.status(204).end();
       }
       if (action === "forgot" || action === "send") {
-        if (!mailReady || !mailOrigin || !resendApiKey || !mailFrom) {
+        if (!mailReady || !mailProvider || !mailOrigin || !mailFrom) {
           return res
             .status(503)
             .json({ error: "Email delivery is not configured." });
@@ -452,33 +466,54 @@ export function accounts(
         );
         res.status(202).json({ status: "accepted" });
         if (row.rows.length) {
-          const result = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            redirect: "error",
-            signal: AbortSignal.timeout(8000),
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: "Bearer " + resendApiKey,
-            },
-            body: JSON.stringify({
-              from: mailFrom,
-              to: [address.data],
-              subject: user
-                ? "Verify your Krikbuzz Live email"
-                : "Reset your Krikbuzz Live password",
-              text:
-                (user
-                  ? "Verify your email for Krikbuzz Live: "
-                  : "Reset your password for Krikbuzz Live: ") +
-                mailOrigin +
-                "/#" +
-                purpose +
-                "=" +
-                key +
-                "\n\nThis single-use link expires in 20 minutes.",
-            }),
-          }).catch(() => null);
-          if (!result?.ok) console.error("Account email delivery failed");
+          const subject = user
+            ? "Verify your Krikbuzz Live email"
+            : "Reset your Krikbuzz Live password";
+          const text =
+            (user
+              ? "Verify your email for Krikbuzz Live: "
+              : "Reset your password for Krikbuzz Live: ") +
+            mailOrigin +
+            "/#" +
+            purpose +
+            "=" +
+            key +
+            "\n\nThis single-use link expires in 20 minutes.";
+          const result = (
+            mailProvider === "brevo"
+              ? mailFetch("https://api.brevo.com/v3/smtp/email", {
+                  method: "POST",
+                  redirect: "error",
+                  signal: AbortSignal.timeout(8000),
+                  headers: {
+                    "Content-Type": "application/json",
+                    "api-key": brevoApiKey ?? "",
+                  },
+                  body: JSON.stringify({
+                    sender: { email: mailFrom, name: "Krikbuzz Live" },
+                    to: [{ email: address.data }],
+                    subject,
+                    textContent: text,
+                  }),
+                })
+              : mailFetch("https://api.resend.com/emails", {
+                  method: "POST",
+                  redirect: "error",
+                  signal: AbortSignal.timeout(8000),
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: "Bearer " + (resendApiKey ?? ""),
+                  },
+                  body: JSON.stringify({
+                    from: mailFrom,
+                    to: [address.data],
+                    subject,
+                    text,
+                  }),
+                })
+          ).catch(() => null);
+          const sent = await result;
+          if (!sent?.ok) console.error("Account email delivery failed");
         }
         return;
       }

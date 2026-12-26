@@ -349,3 +349,104 @@ test("browser sessions, CSRF origin check, Google subject binding and single-use
   assert.equal(g2Res.status, 200);
   assert.equal((await g2Res.json()).user.id, gUser.id);
 });
+
+test("brevo zero-cost email adapter sends reset link, hides unknown emails, and enforces rate limit", async (t) => {
+  const db = await localDatabase();
+  t.after(() => db.close());
+  const captured: Array<{
+    url: string;
+    apiKey: string;
+    body: {
+      sender: { email: string };
+      to: Array<{ email: string }>;
+      textContent: string;
+    };
+  }> = [];
+  const app = express();
+  app.use(express.json());
+  accounts(app, db, identity(db), {
+    brevoApiKey: "xkeysib-test-fixture",
+    mailFrom: "verified@example.org",
+    mailOrigin: "https://krikbuzz.example",
+    mailFetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      captured.push({
+        url: String(url),
+        apiKey: new Headers(init?.headers).get("api-key") ?? "",
+        body: JSON.parse(String(init?.body)),
+      });
+      return new Response(JSON.stringify({ messageId: "msg-1" }), {
+        status: 201,
+      });
+    }) as typeof fetch,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr === "object");
+  const base = "http://127.0.0.1:" + addr.port;
+  const post = (p: string, body: unknown) =>
+    fetch(base + p, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: base },
+      body: JSON.stringify(body),
+    });
+
+  const cfg = await (await fetch(base + "/api/auth/browser")).json();
+  assert.equal(cfg.mail, true);
+
+  assert.equal(
+    (
+      await post("/api/auth/browser/signup", {
+        name: "Asha",
+        email: "asha@example.org",
+        password: "strong-password-123",
+      })
+    ).status,
+    200,
+  );
+
+  // Unknown email returns identical 202 and sends nothing (enumeration protection)
+  assert.equal(
+    (
+      await post("/api/auth/browser/forgot", {
+        email: "ghost@example.org",
+      })
+    ).status,
+    202,
+  );
+  assert.equal(captured.length, 0);
+
+  // Real user receives Brevo SMTP API email with exact PUBLIC_ORIGIN #reset= link
+  assert.equal(
+    (await post("/api/auth/browser/forgot", { email: "asha@example.org" }))
+      .status,
+    202,
+  );
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0]!.url, "https://api.brevo.com/v3/smtp/email");
+  assert.equal(captured[0]!.apiKey, "xkeysib-test-fixture");
+  assert.equal(captured[0]!.body.sender.email, "verified@example.org");
+  assert.equal(captured[0]!.body.to[0]!.email, "asha@example.org");
+  assert.match(
+    captured[0]!.body.textContent,
+    /https:\/\/krikbuzz\.example\/#reset=[a-f0-9]{64}/,
+  );
+
+  // 4th request for same address is rate-limited (429)
+  assert.equal(
+    (await post("/api/auth/browser/forgot", { email: "asha@example.org" }))
+      .status,
+    202,
+  );
+  assert.equal(
+    (await post("/api/auth/browser/forgot", { email: "asha@example.org" }))
+      .status,
+    202,
+  );
+  assert.equal(
+    (await post("/api/auth/browser/forgot", { email: "asha@example.org" }))
+      .status,
+    429,
+  );
+});

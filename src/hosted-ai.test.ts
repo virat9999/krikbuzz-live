@@ -139,3 +139,99 @@ test("processBatch validates each delivery independently and retries rejected ro
     [2],
   );
 });
+
+test("processBatch enforces persistent daily quota and piggybacks pending innings summary in one call", async (t) => {
+  const db = await localDatabase();
+  t.after(() => db.close());
+  // Advance until first innings completes so an innings_summaries row exists
+  for (let i = 0; i < 160; i++) {
+    await db.exec(
+      "update matches set next_due_at=clock_timestamp()-interval '1 second' where id='demo'",
+    );
+    await writeBall(db, (await snapshot(db)).seq);
+    const sCount = Number(
+      (
+        await db.query<{ c: number }>(
+          "select count(*)::int as c from innings_summaries where highlights is null",
+        )
+      ).rows[0]?.c ?? 0,
+    );
+    if (sCount >= 1) break;
+  }
+  let calls = 0;
+  const st = await processBatch(
+    db,
+    async (_sys, input) => {
+      calls++;
+      const data = input as {
+        deliveries: {
+          seq: number;
+          batter: string;
+          bowler: string;
+          outcome: string | number;
+          fact: string;
+        }[];
+        summary?: { seq: number; candidates: { seq: number; text: string }[] };
+      };
+      return {
+        items: data.deliveries.map((d) => ({
+          seq: d.seq,
+          line: `${d.bowler} delivers to ${d.batter}: ${d.fact}.`,
+        })),
+        ...(data.summary
+          ? { summary: { seq: data.summary.seq, choices: [0, 1, 2] } }
+          : {}),
+      };
+    },
+    2,
+    0,
+    { dailyCommentaryLimit: 1 },
+  );
+  assert.equal(st, "stored");
+  assert.equal(calls, 1);
+  const doneSummary = Number(
+    (
+      await db.query<{ c: number }>(
+        "select count(*)::int as c from innings_summaries where highlights is not null",
+      )
+    ).rows[0]?.c ?? 0,
+  );
+  assert.equal(doneSummary, 1);
+
+  // Second batch on same PT day hits persistent quota ceiling without invoking provider
+  const st2 = await processBatch(
+    db,
+    async () => {
+      calls++;
+      return { items: [] };
+    },
+    2,
+    0,
+    { dailyCommentaryLimit: 1 },
+  );
+  assert.equal(st2, "quota");
+  assert.equal(calls, 1);
+});
+
+test("fallbackGenerate skips providers whose maxTokensCap is exceeded by a large batch", async () => {
+  const called: string[] = [];
+  const gen = fallbackGenerate([
+    {
+      name: "gemini",
+      fn: async () => {
+        called.push("gemini");
+        throw new Error("down");
+      },
+    },
+    {
+      name: "groq-20b",
+      maxTokensCap: 4096,
+      fn: async () => {
+        called.push("groq-20b");
+        return { ok: true };
+      },
+    },
+  ]);
+  await assert.rejects(gen("sys", {}, { type: "object" }, 7680));
+  assert.deepEqual(called, ["gemini"]);
+});

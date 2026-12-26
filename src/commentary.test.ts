@@ -41,10 +41,62 @@ test("commentary fixture rejects invention, stale lease and wrong sequence witho
   );
   assert.equal(
     validateCommentaryLine(
+      "Batter 1 faces Bowler 1 again for another dot ball.",
+      { seq: 1, batter: 0, bowler: 0, value: 0 },
+    ),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Batter 1 gets off the mark against Bowler 1 with a single.",
+      { seq: 1, batter: 0, bowler: 0, value: 1 },
+    ),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Bowler 1 finishes the sequence with a dot ball to Batter 1.",
+      { seq: 1, batter: 0, bowler: 0, value: 0 },
+    ),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Bowler 1 fires a yorker past Batter 1 for a dot ball.",
+      { seq: 1, batter: 0, bowler: 0, value: 0 },
+    ),
+    false,
+  );
+  assert.equal(
+    validateCommentaryLine(
       "Batter 1 faces Bowler 1 for a dot ball https://spam.invalid",
       { seq: 1, batter: 0, bowler: 0, value: 0 },
     ),
     false,
+  );
+  // Entity ID digits in "Batter 4" / "Batter 6" must not falsely trip forbidden "4"/"6" outcome guards.
+  assert.equal(
+    validateCommentaryLine("Bowler 3 claims the wicket of Batter 4.", {
+      seq: 9,
+      batter: 3,
+      bowler: 2,
+      value: "wicket",
+    }),
+    true,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Bowler 1 bowls to Batter 4 who collects three runs.",
+      { seq: 4, batter: 3, bowler: 0, value: 3 },
+    ),
+    true,
+  );
+  assert.equal(
+    validateCommentaryLine(
+      "Bowler 2 delivers a dot ball to Batter 6 with no runs.",
+      { seq: 5, batter: 5, bowler: 1, value: 0 },
+    ),
+    true,
   );
   await assert.rejects(describe(ball, async () => ({ ...valid, seq: 2 })));
   assert.equal(

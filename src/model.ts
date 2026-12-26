@@ -100,10 +100,22 @@ function stripMetaSchema(schema: unknown): Record<string, unknown> {
 }
 
 class RateLimitError extends Error {
-  constructor(message: string) {
+  readonly retryAfterMs?: number;
+  constructor(message: string, retryAfterMs?: number) {
     super(message);
     this.name = "RateLimitError";
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+function parseRetryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const secs = Number(header);
+  if (Number.isFinite(secs) && secs >= 0) return Math.min(300_000, secs * 1000);
+  const dateMs = Date.parse(header);
+  if (Number.isFinite(dateMs))
+    return Math.min(300_000, Math.max(0, dateMs - Date.now()));
+  return undefined;
 }
 
 export function geminiModel(
@@ -130,7 +142,7 @@ export function geminiModel(
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey,
           },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(45000),
           body: JSON.stringify({
             system_instruction: { parts: [{ text: system }] },
             contents: [
@@ -138,7 +150,7 @@ export function geminiModel(
             ],
             generationConfig: {
               temperature: 0,
-              maxOutputTokens: Math.min(4096, Math.max(64, maxTokens)),
+              maxOutputTokens: Math.min(16384, Math.max(64, maxTokens)),
               responseMimeType: "application/json",
               responseJsonSchema: stripMetaSchema(format),
             },
@@ -146,10 +158,11 @@ export function geminiModel(
         },
       );
       if (r.status === 429) {
+        const retryAfterMs = parseRetryAfter(r.headers.get("retry-after"));
         await r.body?.cancel();
-        throw new RateLimitError("Gemini quota exhausted");
+        throw new RateLimitError("Gemini quota exhausted", retryAfterMs);
       }
-      const response = await readModelResponse(r, 64 * 1024);
+      const response = await readModelResponse(r, 128 * 1024);
       const parsed = z
         .object({
           candidates: z
@@ -158,7 +171,7 @@ export function geminiModel(
                 finishReason: z.literal("STOP").optional(),
                 content: z.object({
                   parts: z
-                    .array(z.object({ text: z.string().max(16384) }))
+                    .array(z.object({ text: z.string().max(49152) }))
                     .min(1),
                 }),
               }),
@@ -219,8 +232,9 @@ export function groqModel(
         },
       );
       if (r.status === 429) {
+        const retryAfterMs = parseRetryAfter(r.headers.get("retry-after"));
         await r.body?.cancel();
-        throw new RateLimitError("Groq quota exhausted");
+        throw new RateLimitError("Groq quota exhausted", retryAfterMs);
       }
       const response = await readModelResponse(r, 64 * 1024);
       const parsed = z
@@ -246,7 +260,7 @@ export function groqModel(
 }
 
 export function fallbackGenerate(
-  providers: { name: string; fn: Generate }[],
+  providers: { name: string; fn: Generate; maxTokensCap?: number }[],
   cooldownMs = 60_000,
 ): Generate {
   const blockedUntil = new Map<string, number>();
@@ -255,12 +269,21 @@ export function fallbackGenerate(
     let lastError: unknown = Error("All AI providers unavailable");
     for (const provider of providers) {
       if ((blockedUntil.get(provider.name) ?? 0) > now) continue;
+      if (
+        provider.maxTokensCap !== undefined &&
+        maxTokens !== undefined &&
+        maxTokens > provider.maxTokensCap
+      )
+        continue;
       try {
         return await provider.fn(system, input, schema, maxTokens);
       } catch (err) {
         lastError = err;
         if (err instanceof RateLimitError) {
-          blockedUntil.set(provider.name, Date.now() + cooldownMs);
+          blockedUntil.set(
+            provider.name,
+            Date.now() + (err.retryAfterMs ?? cooldownMs),
+          );
         }
       }
     }
@@ -269,7 +292,7 @@ export function fallbackGenerate(
 }
 
 export function configuredModel() {
-  const chain: { name: string; fn: Generate }[] = [];
+  const chain: { name: string; fn: Generate; maxTokensCap?: number }[] = [];
   if (process.env.GEMINI_API_KEY) {
     chain.push({
       name: "gemini",
@@ -280,12 +303,14 @@ export function configuredModel() {
     });
   }
   if (process.env.GROQ_API_KEY) {
+    // Groq free tier enforces 8,000 TPM per model; skip large batches that would guarantee 413/429.
     chain.push({
       name: "groq-primary",
       fn: groqModel(
         process.env.GROQ_API_KEY,
         process.env.GROQ_MODEL_PRIMARY || "openai/gpt-oss-20b",
       ),
+      maxTokensCap: 4096,
     });
     chain.push({
       name: "groq-fallback",
@@ -293,6 +318,7 @@ export function configuredModel() {
         process.env.GROQ_API_KEY,
         process.env.GROQ_MODEL_FALLBACK || "openai/gpt-oss-120b",
       ),
+      maxTokensCap: 4096,
     });
   }
   if (chain.length) return fallbackGenerate(chain);

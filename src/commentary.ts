@@ -1,4 +1,11 @@
-import { summarizeOne } from "./summary.js";
+import {
+  claimPendingSummary,
+  releasePendingSummary,
+  storePendingSummary,
+  summarizeOne,
+  type PendingSummary,
+} from "./summary.js";
+import { consumeDailyQuota } from "./limits.js";
 import { z } from "zod";
 import { outcome } from "./cricket.js";
 import type { Database } from "./db.js";
@@ -70,6 +77,10 @@ const OUTCOME_RULES: Record<
   },
 };
 
+// Reject unsupported claims about prior deliveries, player history, invented shots, speeds, or milestones.
+const UNSUPPORTED_CONTEXT =
+  /\b(again|another|off the mark|first run|back[- ]to[- ]back|consecutive|sequence|in a row|previous|prior|last ball|earlier|continues?|continuing|finishes?|finished|opens?|opened|closes?|closed|streak|follow[- ]up|keeps? it going|milestone|fifty|half[- ]century|century|hat[- ]trick|kph|km\/?h|mph|yorker|bouncer|googly|doosra|full toss|reverse sweep|helicopter|cover drive|pull shot|hook shot|sweep|upper cut|slogger|duck|golden duck|economy|strike rate|partnership)\b/i;
+
 export function validateCommentaryLine(
   raw: string,
   b: z.infer<typeof delivery>,
@@ -77,6 +88,7 @@ export function validateCommentaryLine(
   const line = raw.trim();
   if (line.length < 12 || line.length > 180) return false;
   if (/[\r\n\t]|https?:\/\/|www\.|`|\*/i.test(line)) return false;
+  if (UNSUPPORTED_CONTEXT.test(line)) return false;
   const batterNum = b.batter + 1;
   const bowlerNum = b.bowler + 1;
   const mentionsBatter = new RegExp(`\\bbatter\\s+${batterNum}\\b`, "i").test(
@@ -100,7 +112,10 @@ export function validateCommentaryLine(
     if (!allowedNums.has(Number(m[0]))) return false;
   }
   const rule = OUTCOME_RULES[b.value];
-  return rule.must.test(line) && !rule.forbid.test(line);
+  // Scrub verified entity labels before checking outcome words/digits so "Batter 4" or "Batter 6"
+  // do not falsely trip the forbidden "4"/"6" outcome guards.
+  const scrubbed = line.replace(/\b(?:batter|bowler)\s+\d+\b/gi, "player");
+  return rule.must.test(scrubbed) && !rule.forbid.test(scrubbed);
 }
 
 export async function describe(input: unknown, generate: Generate) {
@@ -114,7 +129,7 @@ export async function describe(input: unknown, generate: Generate) {
   });
   const parsed = response.parse(
     await generate(
-      "Write one original, concise cricket commentary sentence (6–24 words) using only the given delivery facts. Mention the exact batter label and bowler label, state the exact outcome, and do not invent scores, totals, wickets, milestones, fielders, speeds or extra events. Copy seq. Return JSON {seq,line}.",
+      "Write one original, concise cricket commentary sentence (6–24 words) based ONLY on this single delivery. Include the exact batter label and bowler label, state the exact outcome, and DO NOT mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy seq. Return JSON {seq,line}.",
       { seq: b.seq, batter: a, bowler: arm, outcome: b.value, fact },
       z.toJSONSchema(response),
     ),
@@ -166,8 +181,9 @@ returning j.seq::float8 as seq,j.lease,j.attempts,b.payload`);
 export async function processBatch(
   db: Database,
   generate: Generate,
-  batchSize = 35,
-  maxWaitMs = 87_500,
+  batchSize = 120,
+  maxWaitMs = 297_500,
+  options?: { dailyCommentaryLimit?: number },
 ) {
   const ready = await db.query<{ count: number; oldest_ms: number | null }>(
     `select count(*)::int as count,
@@ -180,6 +196,15 @@ export async function processBatch(
   if (!count) return "idle";
   if (count < batchSize && oldestMs < maxWaitMs) return "waiting";
 
+  if (options?.dailyCommentaryLimit !== undefined) {
+    const ok = await consumeDailyQuota(
+      db,
+      "commentary",
+      options.dailyCommentaryLimit,
+    );
+    if (!ok) return "quota";
+  }
+
   const claim = await db.query(
     `with candidate as (
       select match_id,seq from commentary_jobs
@@ -187,13 +212,17 @@ export async function processBatch(
       order by available_at,seq limit $1 for update skip locked
     ), token as (select gen_random_uuid() as lease)
     update commentary_jobs j
-    set lease=token.lease,attempts=attempts+1,available_at=clock_timestamp()+interval '60 seconds'
+    set lease=token.lease,attempts=attempts+1,available_at=clock_timestamp()+interval '90 seconds'
     from candidate c,token,balls b
     where j.match_id=c.match_id and j.seq=c.seq and b.match_id=j.match_id and b.seq=j.seq
     returning j.seq::float8 as seq,j.lease,j.attempts,b.payload`,
-    [Math.max(1, Math.min(60, batchSize))],
+    [Math.max(1, Math.min(150, batchSize))],
   );
   if (!claim.rows.length) return "idle";
+
+  const pendingSummary: PendingSummary | null = await claimPendingSummary(
+    db,
+  ).catch(() => null);
 
   const jobs = z
     .array(
@@ -218,24 +247,72 @@ export async function processBatch(
     };
   });
 
-  const batchSchema = z.strictObject({
-    items: z.array(
-      z.strictObject({
-        seq: z.int().positive(),
-        line: z.string().min(12).max(180),
-      }),
-    ),
-  });
-  let returned: z.infer<typeof batchSchema>["items"] = [];
+  const batchSchema = pendingSummary
+    ? z.strictObject({
+        items: z.array(
+          z.strictObject({
+            seq: z.int().positive(),
+            line: z.string().min(12).max(180),
+          }),
+        ),
+        summary: z
+          .strictObject({
+            seq: z.literal(pendingSummary.seq),
+            choices: z
+              .array(
+                z
+                  .int()
+                  .min(0)
+                  .max(pendingSummary.candidates.length - 1),
+              )
+              .length(3),
+          })
+          .optional(),
+      })
+    : z.strictObject({
+        items: z.array(
+          z.strictObject({
+            seq: z.int().positive(),
+            line: z.string().min(12).max(180),
+          }),
+        ),
+      });
+
+  const payload = pendingSummary
+    ? {
+        deliveries: compact,
+        summary: {
+          seq: pendingSummary.seq,
+          candidates: pendingSummary.candidates,
+        },
+      }
+    : { deliveries: compact };
+
+  const prompt = pendingSummary
+    ? "For each delivery in deliveries, write one original, concise cricket commentary sentence (6–22 words) based ONLY on that single delivery's facts. Mention exact batter and bowler labels and exact outcome. Never mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy each exact seq. Also pick three distinct zero-based highlight indexes from summary.candidates for summary.seq. Output JSON {items:[{seq,line}],summary:{seq,choices:[i0,i1,i2]}}."
+    : "For each delivery in deliveries, write one original, concise cricket commentary sentence (6–22 words) based ONLY on that single delivery's facts. Mention exact batter and bowler labels and exact outcome. Never mention prior/next deliveries, 'again', 'another', 'off the mark', 'sequence', 'finishes', 'continues', shot types, speeds, milestones, fielders or totals. Copy each exact seq. Output JSON {items:[{seq,line}]} containing every delivery once.";
+
+  let returned: { seq: number; line: string }[] = [];
+  let summaryChoices: number[] | undefined;
   try {
     const raw = await generate(
-      "For each delivery in deliveries, write one original, natural cricket commentary sentence (6–24 words) using only that delivery's facts. Mention both the exact batter label and bowler label, state the exact outcome accurately, vary phrasing naturally across balls, and never invent totals, milestones, fielders, speeds or extra events. Copy each exact seq. Output JSON {items:[{seq,line}]} containing every delivery once.",
-      { deliveries: compact },
+      prompt,
+      payload,
       z.toJSONSchema(batchSchema),
-      Math.min(4096, Math.max(512, jobs.length * 64)),
+      Math.min(
+        16384,
+        Math.max(512, jobs.length * 64 + (pendingSummary ? 128 : 0)),
+      ),
     );
-    returned = batchSchema.parse(raw).items;
+    const parsed = batchSchema.parse(raw) as {
+      items: { seq: number; line: string }[];
+      summary?: { seq: number; choices: number[] };
+    };
+    returned = parsed.items;
+    summaryChoices = parsed.summary?.choices;
   } catch {
+    if (pendingSummary)
+      await releasePendingSummary(db, pendingSummary).catch(() => {});
     for (const job of jobs) {
       await db.query(
         "update commentary_jobs set lease=null,available_at=clock_timestamp()+$3 * interval '1 second' where match_id='demo' and seq=$1 and lease=$2",
@@ -243,6 +320,16 @@ export async function processBatch(
       );
     }
     return "rejected";
+  }
+
+  if (pendingSummary) {
+    const savedSummary = summaryChoices
+      ? await storePendingSummary(db, pendingSummary, summaryChoices).catch(
+          () => false,
+        )
+      : false;
+    if (!savedSummary)
+      await releasePendingSummary(db, pendingSummary).catch(() => {});
   }
 
   const matched = new Map<number, string>();
@@ -292,23 +379,43 @@ export async function work(
 ) {
   const batchSize = Math.max(
     1,
-    Math.min(60, Number(process.env.KRIK_COMMENTARY_BATCH || 1)),
+    Math.min(150, Number(process.env.KRIK_COMMENTARY_BATCH || 1)),
   );
   const maxWaitMs = Math.max(
     1000,
-    Number(process.env.KRIK_COMMENTARY_WAIT_MS || 87_500),
+    Number(process.env.KRIK_COMMENTARY_WAIT_MS || 297_500),
   );
+  const dailyLimitEnv = Number(process.env.KRIK_COMMENTARY_DAILY_LIMIT || 0);
+  const dailyCommentaryLimit =
+    Number.isFinite(dailyLimitEnv) && dailyLimitEnv > 0
+      ? Math.floor(dailyLimitEnv)
+      : undefined;
   while (!signal.aborted) {
-    await summarizeOne(db, generate).catch(() =>
-      console.warn("Innings highlights unavailable"),
-    );
+    // In batch mode (>1), pending innings summaries piggyback inside processBatch to save ~270 RPD.
+    if (batchSize <= 1) {
+      await summarizeOne(db, generate).catch(() =>
+        console.warn("Innings highlights unavailable"),
+      );
+    }
     const result =
       batchSize > 1
-        ? await processBatch(db, generate, batchSize, maxWaitMs)
+        ? await processBatch(db, generate, batchSize, maxWaitMs, {
+            dailyCommentaryLimit,
+          })
         : await processOne(db, generate);
     if (result === "rejected")
       console.warn("Commentary unavailable or invalid");
+    if (result === "quota")
+      console.warn("Daily commentary quota budget reached; waiting for reset");
     if (result !== "stored")
-      await delay(result === "idle" ? 400 : result === "waiting" ? 5000 : 2000);
+      await delay(
+        result === "idle"
+          ? 400
+          : result === "quota"
+            ? 60_000
+            : result === "waiting"
+              ? 5000
+              : 2000,
+      );
   }
 }

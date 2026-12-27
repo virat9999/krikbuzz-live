@@ -106,7 +106,6 @@ export function LiveMatchesView({
         <section className="card">
           <div className="card-head">
             <h2>Simulated Match</h2>
-            <SourceBadge source="simulated" />
           </div>
           <button
             type="button"
@@ -362,7 +361,6 @@ export function ResultsView({
               {visibleResults.map((r) => (
                 <article key={`${r.source}-${r.game}`} className="feed-item">
                   <div className="feed-row">
-                    <SourceBadge source="simulated" />
                     <span className="muted">Game {r.game}</span>
                   </div>
                   <strong>

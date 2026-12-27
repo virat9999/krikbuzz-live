@@ -49,12 +49,14 @@ export function ScoreHero({
   saving,
   onSeek,
   actions,
+  showMatchType,
 }: {
   f: LiveView;
   flash?: "" | "four" | "six" | "wicket";
   saving: boolean;
   onSeek: (seq: number) => void;
   actions?: React.ReactNode;
+  showMatchType?: boolean;
 }) {
   const analytics = computeAnalytics(
     f.state,
@@ -69,12 +71,15 @@ export function ScoreHero({
     >
       <div className="feed-row" style={{ flexWrap: "wrap" }}>
         <div className="btn-row">
-          <SourceBadge source="simulated" />
           <span className="muted">
             Game {f.game} · {f.innings} · {f.phase}
           </span>
         </div>
-        <span className="muted">T20 · Krikbuzz Virtual Oval</span>
+        <span className="muted">
+          {showMatchType
+            ? "T20 · Krikbuzz Virtual Oval · Match type: Simulation"
+            : "T20 · Krikbuzz Virtual Oval"}
+        </span>
       </div>
 
       <div className="score-teams">

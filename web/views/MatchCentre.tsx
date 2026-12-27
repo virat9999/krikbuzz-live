@@ -61,7 +61,13 @@ export function MatchCentre({
         <span className="muted">{f.equation}</span>
       </div>
 
-      <ScoreHero f={f} flash={flash} saving={saving} onSeek={onSeek} />
+      <ScoreHero
+        f={f}
+        flash={flash}
+        saving={saving}
+        onSeek={onSeek}
+        showMatchType
+      />
 
       <div className="btn-row" role="group" aria-label="Contextual smart tools">
         <button

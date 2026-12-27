@@ -2,7 +2,7 @@ import { computeAnalytics } from "../../src/analytics";
 import type { summarize } from "../../src/catchup";
 import { Ask } from "../Ask";
 import { Timeline } from "../Timeline";
-import { SourceBadge, type LiveView } from "../ScoreHero";
+import type { LiveView } from "../ScoreHero";
 
 export function SmartCatchUpView({
   missed,
@@ -236,7 +236,6 @@ export function MatchPulseView({ f }: { f: LiveView }) {
               Recent scoring rate, wickets, chase pressure, and momentum.
             </p>
           </div>
-          <SourceBadge source="simulated" />
         </div>
 
         <div className="stats-grid">

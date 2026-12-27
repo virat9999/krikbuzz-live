@@ -112,7 +112,6 @@ export function HomeView({
                 onClick={() => onNavigate("/match/demo")}
               >
                 <div className="feed-row">
-                  <SourceBadge source="simulated" />
                   <span className="muted">Game {f.game}</span>
                 </div>
                 <strong>

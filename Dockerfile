@@ -4,7 +4,7 @@ FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY tsconfig.json eslint.config.js ./
+COPY tsconfig.json eslint.config.js vercel.json ./
 COPY src ./src
 COPY web ./web
 COPY scripts ./scripts

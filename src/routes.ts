@@ -1,7 +1,14 @@
 import { accounts, cookieOptions, sessionCookieName } from "./accounts.js";
 import { pushConfig, registerPush } from "./push.js";
 import { form } from "./form.js";
-import { classifier, configuredModel, type Generate } from "./model.js";
+import {
+  classifier,
+  configuredModel,
+  geminiModel,
+  groqModel,
+  localModel,
+  type Generate,
+} from "./model.js";
 import { consumeDailyQuota, consumeMinuteQuota } from "./limits.js";
 import { z } from "zod";
 import { askMatch } from "./ask.js";
@@ -47,18 +54,44 @@ export function mutations(app: express.Express, db: Database) {
           return rawGenerate(system, input, schema, maxTokens);
         }
       : rawGenerate;
-  // Bind approval to the reviewed model. Changing the model pauses public posting.
-  const activeModel =
-    process.env.OLLAMA_MODEL ||
-    (process.env.GEMINI_API_KEY
-      ? process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"
-      : undefined);
+  // Bind chat moderation strictly to ONE reviewed model (never a fallback chain),
+  // matching configuredModel() precedence so unreviewed fallbacks cannot approve messages.
+  const reviewedChatModel = process.env.KRIK_REVIEWED_CHAT_MODEL;
+  let moderationModelName: string | undefined;
+  let moderationRaw: Generate | undefined;
+  if (process.env.GEMINI_API_KEY) {
+    moderationModelName = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    moderationRaw = geminiModel(
+      process.env.GEMINI_API_KEY,
+      moderationModelName,
+    );
+  } else if (process.env.GROQ_API_KEY) {
+    moderationModelName =
+      process.env.GROQ_MODEL_PRIMARY || "openai/gpt-oss-20b";
+    moderationRaw = groqModel(process.env.GROQ_API_KEY, moderationModelName);
+  } else if (process.env.OLLAMA_MODEL && process.env.KRIK_LOCAL_AI === "1") {
+    moderationModelName = process.env.OLLAMA_MODEL;
+    moderationRaw = localModel(moderationModelName);
+  }
+  const moderationGenerate: Generate | undefined =
+    moderationRaw && process.env.GEMINI_API_KEY
+      ? async (system, input, schema, maxTokens) => {
+          const rpmOk = await consumeMinuteQuota(db, "gemini-rpm", rpmLimit);
+          if (!rpmOk) throw Error("Interactive AI RPM limit reached");
+          const rpdOk = await consumeDailyQuota(
+            db,
+            "interactive",
+            interactiveDailyLimit,
+          );
+          if (!rpdOk) throw Error("Interactive AI daily reserve exhausted");
+          return moderationRaw(system, input, schema, maxTokens);
+        }
+      : moderationRaw;
   const moderate =
-    generate &&
+    moderationGenerate &&
     (process.env.NODE_ENV !== "production" ||
-      (Boolean(process.env.KRIK_REVIEWED_CHAT_MODEL) &&
-        process.env.KRIK_REVIEWED_CHAT_MODEL === activeModel))
-      ? classifier(generate)
+      (Boolean(reviewedChatModel) && reviewedChatModel === moderationModelName))
+      ? classifier(moderationGenerate)
       : undefined;
   app.use("/api", express.json({ limit: "8kb", inflate: false }));
   accounts(app, db, auth);

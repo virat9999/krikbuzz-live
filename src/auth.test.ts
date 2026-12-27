@@ -143,4 +143,21 @@ test("production commentary does not enable posting without matching review", as
   assert.equal(mutations(express(), db).postingEnabled, false);
   process.env.KRIK_REVIEWED_CHAT_MODEL = "gemini-3.5-flash-lite";
   assert.equal(mutations(express(), db).postingEnabled, true);
+  // Precedence matches configuredModel(): Gemini wins over OLLAMA_MODEL.
+  process.env.OLLAMA_MODEL = "candidate:1";
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "candidate:1";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  // Unreviewed Groq fallback cannot authorize chat when Gemini is primary.
+  process.env.GROQ_API_KEY = "test-groq-not-used";
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "openai/gpt-oss-20b";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  // Groq-only mode binds strictly to GROQ_MODEL_PRIMARY (or default 20b).
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.OLLAMA_MODEL;
+  delete process.env.KRIK_REVIEWED_CHAT_MODEL;
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "openai/gpt-oss-120b";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "openai/gpt-oss-20b";
+  assert.equal(mutations(express(), db).postingEnabled, true);
 });

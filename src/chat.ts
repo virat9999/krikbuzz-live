@@ -67,7 +67,7 @@ export async function chat(
   return db.transaction(async (tx) => {
     await tx.query("select id from users where id=$1 for update", [user]);
     const duplicate = await tx.query(
-      "select 1 from chat_messages where author=$1 and lower(body)=lower($2) and sent_at>clock_timestamp()-interval '10 seconds'",
+      "select 1 from chat_messages where match_id='demo' and author=$1 and lower(body)=lower($2) and sent_at>clock_timestamp()-interval '10 seconds'",
       [user, text],
     );
     if (duplicate.rows.length) return 422;

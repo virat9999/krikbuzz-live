@@ -139,7 +139,9 @@ export function createApp(db?: Database) {
         .catch(next);
     });
     const configured = Boolean(
-      process.env.OLLAMA_MODEL && process.env.KRIK_LOCAL_AI === "1",
+      (process.env.OLLAMA_MODEL && process.env.KRIK_LOCAL_AI === "1") ||
+        process.env.GEMINI_API_KEY ||
+        process.env.GROQ_API_KEY,
     );
     app.get("/api/matches/demo/chat", (req, res, next) => {
       const before = req.query.before;

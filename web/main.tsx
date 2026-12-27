@@ -521,7 +521,7 @@ function App() {
               type="button"
               className="search-trigger"
               onClick={() => setSearchOpen(true)}
-              aria-label="Open search (Ctrl+K)"
+              aria-label="Search matches… (Ctrl+K)"
             >
               <UiIcon name="search" size={15} />
               <span>Search matches…</span>

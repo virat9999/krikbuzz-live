@@ -48,10 +48,16 @@ export function mutations(app: express.Express, db: Database) {
         }
       : rawGenerate;
   // Bind approval to the reviewed model. Changing the model pauses public posting.
+  const activeModel =
+    process.env.OLLAMA_MODEL ||
+    (process.env.GEMINI_API_KEY
+      ? process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"
+      : undefined);
   const moderate =
     generate &&
     (process.env.NODE_ENV !== "production" ||
-      process.env.KRIK_REVIEWED_CHAT_MODEL === process.env.OLLAMA_MODEL)
+      (Boolean(process.env.KRIK_REVIEWED_CHAT_MODEL) &&
+        process.env.KRIK_REVIEWED_CHAT_MODEL === activeModel))
       ? classifier(generate)
       : undefined;
   app.use("/api", express.json({ limit: "8kb", inflate: false }));

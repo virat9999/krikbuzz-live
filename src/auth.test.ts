@@ -134,4 +134,13 @@ test("production commentary does not enable posting without matching review", as
   assert.equal(mutations(express(), db).postingEnabled, false);
   delete process.env.OLLAMA_MODEL;
   assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.GEMINI_API_KEY = "test-key-not-used";
+  delete process.env.KRIK_REVIEWED_CHAT_MODEL;
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "other-model";
+  assert.equal(mutations(express(), db).postingEnabled, false);
+  process.env.KRIK_REVIEWED_CHAT_MODEL = "gemini-3.5-flash-lite";
+  assert.equal(mutations(express(), db).postingEnabled, true);
 });

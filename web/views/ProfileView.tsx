@@ -66,10 +66,6 @@ export function ProfileView({
               Create account
             </button>
           </div>
-          <div style={{ marginTop: 20 }}>
-            <h2>Appearance</h2>
-            <ThemeGrid theme={theme} onSelect={onThemeChange} />
-          </div>
         </section>
       </div>
     );
@@ -227,6 +223,14 @@ export function ProfileView({
   );
 }
 
+export const THEME_INDICATOR_COLORS: Record<ThemeId, string> = {
+  "midnight-teal": "#2DD4BF",
+  "arctic-blue": "#38BDF8",
+  "royal-amethyst": "#A78BFA",
+  "solar-amber": "#F59E0B",
+  "pearl-light": "#F1F5F9",
+};
+
 export function ThemeGrid({
   theme,
   onSelect,
@@ -235,22 +239,21 @@ export function ThemeGrid({
   onSelect: (id: ThemeId) => void;
 }) {
   return (
-    <div className="theme-grid">
+    <div className="theme-list">
       {THEMES.map((t) => (
         <button
           key={t.id}
           type="button"
-          className="theme-card"
+          className="theme-circle-row"
           aria-pressed={theme === t.id}
           onClick={() => onSelect(t.id)}
         >
-          <div className="theme-swatches">
-            <i style={{ background: t.bg }} />
-            <i style={{ background: t.surface }} />
-            <i style={{ background: t.primary }} />
-            <i style={{ background: t.accent }} />
-          </div>
-          <strong style={{ fontSize: 13 }}>{t.name}</strong>
+          <span
+            className="theme-dot"
+            aria-hidden="true"
+            style={{ background: THEME_INDICATOR_COLORS[t.id] }}
+          />
+          <span>{t.name}</span>
         </button>
       ))}
     </div>

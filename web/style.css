@@ -418,9 +418,9 @@ a:hover {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 40px;
-  min-height: 40px;
-  padding: 0 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -428,6 +428,26 @@ a:hover {
   cursor: pointer;
   position: relative;
   flex-shrink: 0;
+}
+
+.header-right .btn.small {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (min-width: 768px) {
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .header-right .btn.small {
+    min-height: 40px;
+    height: 40px;
+  }
 }
 
 .mobile-hide-xs {
@@ -441,6 +461,20 @@ a:hover {
   .header-right .btn.small {
     padding: 5px 8px;
     font-size: 12px;
+  }
+}
+
+@media (max-width: 390px) {
+  .global-header {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .header-left,
+  .header-right {
+    gap: 4px;
+  }
+  .header-brand span {
+    display: none;
   }
 }
 
@@ -687,8 +721,8 @@ a:hover {
 /* Override Tailwind v3 base button transparency on custom elements */
 .card
   button:not(.btn):not(.icon-btn):not(.ball-chip):not(.feed-item-btn):not(
-    .theme-card
-  ):not(.mc-tab) {
+    .theme-circle-row
+  ):not(.theme-swatch-btn):not(.mc-tab) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -706,8 +740,8 @@ a:hover {
 
 .card
   button:not(.btn):not(.icon-btn):not(.ball-chip):not(.feed-item-btn):not(
-    .theme-card
-  ):not(.mc-tab):hover:not(:disabled) {
+    .theme-circle-row
+  ):not(.theme-swatch-btn):not(.mc-tab):hover:not(:disabled) {
   background: var(--hover);
   border-color: var(--primary);
 }
@@ -1197,41 +1231,88 @@ table.data-table tr:last-child td {
   background: var(--primary);
 }
 
-/* Theme Swatch Selector */
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+/* Theme Swatch Selector (Compact Header Popover + Circular Profile List) */
+.theme-list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
-.theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
+.theme-circle-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  text-align: left;
 }
 
-.theme-card[aria-pressed="true"] {
+.theme-circle-row:hover {
+  background: var(--hover);
+}
+
+.theme-circle-row[aria-pressed="true"] {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
-.theme-swatches {
-  display: flex;
-  gap: 4px;
+.theme-dot {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  flex-shrink: 0;
 }
 
-.theme-swatches i {
-  display: block;
-  flex: 1;
-  height: 18px;
-  border-radius: 4px;
-  border: 1px solid rgba(128, 128, 128, 0.25);
+.theme-popover {
+  position: fixed;
+  top: calc(58px + env(safe-area-inset-top));
+  right: 12px;
+  max-width: calc(100vw - 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+  z-index: 70;
+}
+
+.theme-swatch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.theme-swatch-btn:hover {
+  background: var(--hover);
+}
+
+.theme-swatch-btn[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--hover);
+}
+
+.theme-swatch-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* Modals, Popovers & Toast Stack */

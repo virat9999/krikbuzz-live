@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import { restore, useGame } from "./useGame";
-import { applyTheme, readStoredTheme, type ThemeId } from "./themes";
+import { applyTheme, readStoredTheme, THEMES, type ThemeId } from "./themes";
 import { NAV_GROUPS, NAV_ITEMS, parseLocation, safeReturnPath } from "./routes";
 import { useAuth, type NotifyPrefs } from "./useAuth";
 import { useFixtures } from "./useFixtures";
 import { useNotifications } from "./useNotifications";
-import { NavIcon, UiIcon } from "./Icons";
+import { NavIcon, PaletteIcon, UiIcon } from "./Icons";
 import { GlobalSearch } from "./GlobalSearch";
 import {
   ForgotPasswordView,
@@ -34,7 +34,7 @@ import {
   LeaderboardView,
   PredictionsView,
 } from "./views/CommunityViews";
-import { ProfileView, ThemeGrid } from "./views/ProfileView";
+import { ProfileView, THEME_INDICATOR_COLORS } from "./views/ProfileView";
 import { MatchCentre } from "./views/MatchCentre";
 
 function App() {
@@ -55,6 +55,8 @@ function App() {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const themeBtnRef = useRef<HTMLButtonElement>(null);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
 
   const {
     view: live,
@@ -128,6 +130,22 @@ function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Outside-click dismissal for compact theme selector
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        themeMenuRef.current?.contains(target) ||
+        themeBtnRef.current?.contains(target)
+      )
+        return;
+      setThemeMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [themeMenuOpen]);
 
   // Prevent background scrolling when mobile drawer is open
   useEffect(() => {
@@ -571,16 +589,18 @@ function App() {
               )}
             </button>
             <button
+              ref={themeBtnRef}
               type="button"
-              className="icon-btn mobile-hide-xs"
+              className="icon-btn header-theme-btn"
               aria-label="Select theme"
               aria-expanded={themeMenuOpen}
+              aria-haspopup="dialog"
               onClick={() => {
                 setThemeMenuOpen(!themeMenuOpen);
                 setBellOpen(false);
               }}
             >
-              <UiIcon name="theme" />
+              <PaletteIcon />
             </button>
             <button
               type="button"
@@ -606,12 +626,6 @@ function App() {
                 className="ticker-chip"
                 onClick={() => navigate("/match/demo")}
               >
-                <span
-                  className="pill sim"
-                  style={{ padding: "2px 6px", fontSize: 10 }}
-                >
-                  SIM
-                </span>
                 <span>
                   {f.teams[0]} vs {f.teams[1]}
                 </span>
@@ -694,10 +708,6 @@ function App() {
 
         {/* Functional Footer */}
         <footer className="app-footer">
-          <div>
-            <strong>Krikbuzz Live</strong> · Live cricket scores and match
-            insights. Simulated matches are labelled.
-          </div>
           <div className="footer-links">
             <a
               href="/"
@@ -748,25 +758,34 @@ function App() {
         </footer>
       </div>
 
-      {/* Theme Selector Popover */}
+      {/* Compact Color-Only Theme Selector Popover */}
       {themeMenuOpen && (
         <div
-          className="dropdown-panel"
+          ref={themeMenuRef}
+          className="theme-popover"
           role="dialog"
           aria-label="Theme selector"
         >
-          <div className="feed-row">
-            <strong>Select Theme</strong>
+          {THEMES.map((t) => (
             <button
+              key={t.id}
               type="button"
-              className="icon-btn ghost"
-              aria-label="Close theme menu"
-              onClick={() => setThemeMenuOpen(false)}
+              className="theme-swatch-btn"
+              aria-label={t.name}
+              aria-pressed={theme === t.id}
+              title={t.name}
+              onClick={() => {
+                selectTheme(t.id);
+                setThemeMenuOpen(false);
+              }}
             >
-              <UiIcon name="close" />
+              <span
+                className="theme-dot"
+                aria-hidden="true"
+                style={{ background: THEME_INDICATOR_COLORS[t.id] }}
+              />
             </button>
-          </div>
-          <ThemeGrid theme={theme} onSelect={selectTheme} />
+          ))}
         </div>
       )}
 

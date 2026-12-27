@@ -2,7 +2,7 @@ import { computeAnalytics } from "../../src/analytics";
 import { overs, rate } from "../../src/cricket";
 import { ManhattanChart, WormChart } from "../Charts";
 import { batterDisplayName, bowlerDisplayName } from "../playerNames";
-import { SourceBadge, type LiveView } from "../ScoreHero";
+import type { LiveView } from "../ScoreHero";
 
 export function AnalyticsView({
   f,
@@ -26,7 +26,6 @@ export function AnalyticsView({
               {f.teams[0]} vs {f.teams[1]} · {f.innings}
             </p>
           </div>
-          <SourceBadge source="simulated" />
         </div>
 
         <div className="stats-grid">

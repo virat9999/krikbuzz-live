@@ -85,6 +85,37 @@ export function UiIcon({
   );
 }
 
+export function PaletteIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="23"
+      height="23"
+      style={{ display: "block", flexShrink: 0 }}
+    >
+      <path
+        d="M12 2.5 A9.5 9.5 0 0 1 21.5 12 C21.5 15 19.5 16.5 17 15.5 C14.5 14.5 13.5 16.5 14.5 18.5 C15.5 20.5 14 21.5 12 21.5 A9.5 9.5 0 1 1 12 2.5Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.35"
+      />
+      <circle cx="7" cy="8.5" r="1.35" fill="#2DD4BF" />
+      <circle cx="12" cy="6" r="1.35" fill="#38BDF8" />
+      <circle cx="17" cy="9" r="1.35" fill="#A78BFA" />
+      <circle cx="18" cy="13" r="1.35" fill="#F59E0B" />
+      <circle
+        cx="6.5"
+        cy="14"
+        r="1.35"
+        fill="#F1F5F9"
+        stroke="currentColor"
+        strokeWidth="0.4"
+      />
+    </svg>
+  );
+}
+
 export function TeamCrest({
   name,
   size = 34,

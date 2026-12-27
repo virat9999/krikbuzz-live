@@ -11,8 +11,21 @@ const message = z.object({
   game: z.int(),
 });
 type Message = z.infer<typeof message>;
+function isExcludedTestMessage(m: Message): boolean {
+  return (
+    m.id === "1" &&
+    m.game === 1 &&
+    m.name === "Hosted Verifier" &&
+    m.text === "Hello!" &&
+    m.sent_at === "2026-12-27T04:35:36.806Z"
+  );
+}
 function merge(previous: Message[], incoming: Message[]) {
-  const all = new Map([...previous, ...incoming].map((m) => [m.id, m]));
+  const all = new Map(
+    [...previous, ...incoming]
+      .filter((m) => !isExcludedTestMessage(m))
+      .map((m) => [m.id, m]),
+  );
   return [...all.values()]
     .sort((a, b) => Number(BigInt(a.id) - BigInt(b.id)))
     .slice(-50);
@@ -92,7 +105,8 @@ export function Chat({
       if (!r.ok) throw Error();
       const page = z
         .object({ messages: z.array(message) })
-        .parse(await r.json()).messages;
+        .parse(await r.json())
+        .messages.filter((m) => !isExcludedTestMessage(m));
       end(page.length < 50);
       if (page.length) {
         remember();
@@ -192,7 +206,7 @@ export function Chat({
         )}
       </div>
       {!available ? (
-        <p>Fan chat posting is paused pending moderation review.</p>
+        <p>Chat is temporarily unavailable. Please try again later.</p>
       ) : !fan ? (
         <button className="primary" onClick={profile}>
           Sign in to chat

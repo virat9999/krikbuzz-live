@@ -177,10 +177,17 @@ unset PGPASSWORD
 as_pg "/usr/lib/postgresql/16/bin/pg_ctl -D '$DATA/postgres' -m fast -w stop"
 trap - EXIT
 
+# Template nginx Host header from PUBLIC_ORIGIN so Altare's proxy matches strict Origin/Host checks
+PUBLIC_HOST="${PUBLIC_ORIGIN#https://}"
+PUBLIC_HOST="${PUBLIC_HOST%%/*}"
+if [ -z "$PUBLIC_HOST" ]; then PUBLIC_HOST="127.0.0.1:8080"; fi
+sed "s|__PUBLIC_HOST__|$PUBLIC_HOST|g" /etc/nginx/nginx.conf >/tmp/nginx.conf
+
 # Write runtime supervisord config (drops user= directives automatically on non-root/userns runtimes)
 SUP_CONF="/tmp/supervisord.conf"
 cp /etc/supervisor/conf.d/krik.conf "$SUP_CONF"
 sed -i 's|pidfile=/run/supervisord.pid|pidfile=/tmp/supervisord.pid|' "$SUP_CONF"
+sed -i 's|/usr/sbin/nginx -g "daemon off;"|/usr/sbin/nginx -c /tmp/nginx.conf -g "daemon off;"|' "$SUP_CONF"
 if [ "$IS_ROOT" != "1" ]; then
   sed -i '/^user=/d' "$SUP_CONF"
 fi

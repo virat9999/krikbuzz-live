@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { clearHubPresence, updateHubPresence } from "./quota.js";
 import { accepts } from "./security.js";
 import { messages } from "./chat.js";
 import { leaderboard } from "./predictions.js";
@@ -10,6 +12,15 @@ export function liveServer(db: Database, automatic = true) {
   const server = createServer(createApp(db));
   const hub = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const peers = new Map<WebSocket, number>();
+  const instanceId = randomUUID();
+  const reportPresence = () => {
+    void updateHubPresence(db, instanceId, peers.size).catch(() => {});
+  };
+  const presenceTimer = setInterval(reportPresence, 5000);
+  server.once("close", () => {
+    clearInterval(presenceTimer);
+    void clearHubPresence(db, instanceId).catch(() => {});
+  });
   let high = 0;
   const pendingPong = new WeakSet<WebSocket>();
   const heartbeat = setInterval(() => {
@@ -95,7 +106,10 @@ export function liveServer(db: Database, automatic = true) {
         hub.handleUpgrade(req, socket, head, (ws) => {
           ws.on("pong", () => pendingPong.delete(ws));
           ws.on("error", () => ws.terminate());
-          ws.on("close", () => peers.delete(ws));
+          ws.on("close", () => {
+            peers.delete(ws);
+            reportPresence();
+          });
 
           let lastProbe = -Infinity;
           ws.on("message", (data, binary) => {
@@ -112,6 +126,7 @@ export function liveServer(db: Database, automatic = true) {
             ws.send(JSON.stringify({ type: "pong" }));
           });
           peers.set(ws, since);
+          reportPresence();
           void drain(ws);
         });
       })

@@ -1,4 +1,14 @@
 import {
+  claimInitialVisitorBurst,
+  createQuotaAwareGroq,
+  deriveQuotaBudget,
+  readPresenceSession,
+  VISITOR_GRACE_MS,
+  type QuotaBudget,
+  type QuotaPool,
+} from "./quota.js";
+import { groqModelWithMeta } from "./model.js";
+import {
   claimPendingSummaries,
   releasePendingSummary,
   storePendingSummary,
@@ -183,7 +193,11 @@ export async function processBatch(
   generate: Generate,
   batchSize = 120,
   maxWaitMs = 297_500,
-  options?: { dailyCommentaryLimit?: number; rpmLimit?: number },
+  options?: {
+    dailyCommentaryLimit?: number;
+    rpmLimit?: number;
+    prioritizeRecent?: boolean;
+  },
 ) {
   const ready = await db.query<{ count: number; oldest_ms: number | null }>(
     `select count(*)::int as count,
@@ -196,11 +210,14 @@ export async function processBatch(
   if (!count) return "idle";
   if (count < batchSize && oldestMs < maxWaitMs) return "waiting";
 
+  const orderClause = options?.prioritizeRecent
+    ? "order by seq desc"
+    : "order by available_at,seq";
   const claim = await db.query(
     `with candidate as (
       select match_id,seq from commentary_jobs
       where match_id='demo' and attempts<5 and available_at<=clock_timestamp()
-      order by available_at,seq limit $1 for update skip locked
+      ${orderClause} limit $1 for update skip locked
     ), token as (select gen_random_uuid() as lease)
     update commentary_jobs j
     set lease=token.lease,attempts=attempts+1,available_at=clock_timestamp()+interval '90 seconds'
@@ -328,9 +345,17 @@ export async function processBatch(
     };
     returned = parsed.items;
     returnedSummaries = parsed.summaries ?? [];
-  } catch {
+  } catch (err) {
+    const msg = String((err as Error)?.message ?? err);
+    const isQuotaDeferral =
+      /^Groq quota (?:denied|unavailable)/i.test(msg) ||
+      /quota|rate.?limit/i.test(msg);
     for (const p of pendingSummaries)
       await releasePendingSummary(db, p).catch(() => {});
+    if (isQuotaDeferral) {
+      await releaseJobsWithoutPenalty();
+      return "quota";
+    }
     for (const job of jobs) {
       await db.query(
         "update commentary_jobs set lease=null,available_at=clock_timestamp()+$3 * interval '1 second' where match_id='demo' and seq=$1 and lease=$2",
@@ -393,11 +418,98 @@ export async function processBatch(
   return stored > 0 ? "stored" : "rejected";
 }
 
+/**
+ * Single adaptive scheduling step for Groq free-tier commentary & summaries:
+ * - Visitor-priority (active / 60s grace): one initial up-to-3 recent-delivery burst per session
+ *   (skipping if recent commentary already exists), then batch <=55 / wait 137500ms prioritizing recent seq.
+ * - Idle (>=60s continuously at 0 valid demo visitors): commentary-idle sub-budget (<=20% of commentary
+ *   RPD/TPD, spread over 24h) processing older pending deliveries so none are abandoned.
+ */
+export async function adaptiveGroqStep(
+  db: Database,
+  forPool: (pool: QuotaPool) => Generate,
+  opts?: {
+    batchSize?: number;
+    waitMs?: number;
+    graceMs?: number;
+    now?: number;
+  },
+) {
+  const maxBatch = Math.max(1, Math.min(55, opts?.batchSize ?? 55));
+  const waitMs = Math.max(1000, Math.min(137_500, opts?.waitMs ?? 137_500));
+  const session = await readPresenceSession(
+    db,
+    opts?.graceMs ?? VISITOR_GRACE_MS,
+    opts?.now,
+  );
+
+  if (session.state !== "idle") {
+    if (!session.initialDone) {
+      const head = await db.query<{ seq: number }>(
+        "select coalesce(max(seq),0)::int as seq from balls where match_id='demo'",
+      );
+      const headSeq = Number(head.rows[0]?.seq ?? 0);
+      const claimed = await claimInitialVisitorBurst(db, session.sessionId);
+      if (claimed && headSeq > 0) {
+        const recent = await db.query<{ c: number }>(
+          "select count(*)::int as c from commentary where match_id='demo' and seq >= $1",
+          [Math.max(1, headSeq - 2)],
+        );
+        if (Number(recent.rows[0]?.c ?? 0) === 0) {
+          return processBatch(db, forPool("commentary-active"), 3, 0, {
+            prioritizeRecent: true,
+          });
+        }
+        return "reused";
+      }
+    }
+    return processBatch(db, forPool("commentary-active"), maxBatch, waitMs, {
+      prioritizeRecent: true,
+    });
+  }
+
+  return processBatch(db, forPool("commentary-idle"), maxBatch, waitMs, {
+    prioritizeRecent: false,
+  });
+}
+
 export async function work(
   db: Database,
   generate: Generate,
   signal: AbortSignal,
 ) {
+  const useAdaptiveGroq =
+    Boolean(process.env.GROQ_API_KEY) && !process.env.GEMINI_API_KEY;
+  if (useAdaptiveGroq) {
+    const apiKey = process.env.GROQ_API_KEY!;
+    const models = [
+      process.env.GROQ_MODEL_PRIMARY || "openai/gpt-oss-20b",
+      process.env.GROQ_MODEL_FALLBACK || "openai/gpt-oss-120b",
+    ].map((name) => ({ name, fn: groqModelWithMeta(apiKey, name) }));
+    const budget: QuotaBudget = deriveQuotaBudget();
+    const batchSize = Math.max(
+      1,
+      Math.min(55, Number(process.env.KRIK_COMMENTARY_BATCH || 55)),
+    );
+    const waitMs = Math.max(
+      1000,
+      Math.min(137_500, Number(process.env.KRIK_COMMENTARY_WAIT_MS || 137_500)),
+    );
+    const forPool = (pool: QuotaPool) =>
+      createQuotaAwareGroq(db, models, pool, budget);
+    while (!signal.aborted) {
+      const result = await adaptiveGroqStep(db, forPool, { batchSize, waitMs });
+      if (result === "rejected")
+        console.warn("Commentary deferred or unavailable");
+      if (result !== "stored" && result !== "reused") {
+        await delay(
+          result === "idle" ? 1000 : result === "waiting" ? 5000 : 15_000,
+        );
+      }
+    }
+    return;
+  }
+
   const batchSize = Math.max(
     1,
     Math.min(150, Number(process.env.KRIK_COMMENTARY_BATCH || 1)),

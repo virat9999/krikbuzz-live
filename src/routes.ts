@@ -6,9 +6,11 @@ import {
   configuredModel,
   geminiModel,
   groqModel,
+  groqModelWithMeta,
   localModel,
   type Generate,
 } from "./model.js";
+import { createQuotaAwareGroq, deriveQuotaBudget } from "./quota.js";
 import { consumeDailyQuota, consumeMinuteQuota } from "./limits.js";
 import { z } from "zod";
 import { askMatch } from "./ask.js";
@@ -40,6 +42,7 @@ export function mutations(app: express.Express, db: Database) {
     process.env.KRIK_AI_INTERACTIVE_DAILY_LIMIT || 120,
   );
   const rpmLimit = Number(process.env.KRIK_AI_RPM_LIMIT || 12);
+  const groqInteractiveBudget = deriveQuotaBudget();
   const generate: Generate | undefined =
     rawGenerate && process.env.GEMINI_API_KEY
       ? async (system, input, schema, maxTokens) => {
@@ -53,7 +56,20 @@ export function mutations(app: express.Express, db: Database) {
           if (!rpdOk) throw Error("Interactive AI daily reserve exhausted");
           return rawGenerate(system, input, schema, maxTokens);
         }
-      : rawGenerate;
+      : process.env.GROQ_API_KEY
+        ? createQuotaAwareGroq(
+            db,
+            [
+              process.env.GROQ_MODEL_PRIMARY || "openai/gpt-oss-20b",
+              process.env.GROQ_MODEL_FALLBACK || "openai/gpt-oss-120b",
+            ].map((name) => ({
+              name,
+              fn: groqModelWithMeta(process.env.GROQ_API_KEY!, name),
+            })),
+            "interactive",
+            groqInteractiveBudget,
+          )
+        : rawGenerate;
   // Bind chat moderation strictly to ONE reviewed model (never a fallback chain),
   // matching configuredModel() precedence so unreviewed fallbacks cannot approve messages.
   const reviewedChatModel = process.env.KRIK_REVIEWED_CHAT_MODEL;

@@ -1,3 +1,4 @@
+import { extractProviderHeaders, type ProviderHeaders } from "./quota.js";
 import { z } from "zod";
 export type Generate = (
   system: string,
@@ -99,12 +100,25 @@ function stripMetaSchema(schema: unknown): Record<string, unknown> {
   return copy;
 }
 
+export class AuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthError";
+  }
+}
+
 class RateLimitError extends Error {
   readonly retryAfterMs?: number;
-  constructor(message: string, retryAfterMs?: number) {
+  readonly providerHeaders?: ProviderHeaders;
+  constructor(
+    message: string,
+    retryAfterMs?: number,
+    providerHeaders?: ProviderHeaders,
+  ) {
     super(message);
     this.name = "RateLimitError";
     this.retryAfterMs = retryAfterMs;
+    this.providerHeaders = providerHeaders;
   }
 }
 
@@ -186,18 +200,27 @@ export function geminiModel(
   };
 }
 
-export function groqModel(
+export function groqModelWithMeta(
   apiKey: string,
   modelName: string,
   request: typeof fetch = fetch,
-): Generate {
+) {
   const model = z
     .string()
     .regex(/^[a-zA-Z0-9._/-]+$/)
     .max(128)
     .parse(modelName);
   let active = 0;
-  return async (system, input, format, maxTokens = 256) => {
+  return async (
+    system: string,
+    input: unknown,
+    format: unknown,
+    maxTokens = 256,
+  ): Promise<{
+    data: unknown;
+    totalTokens?: number;
+    headers: ProviderHeaders;
+  }> => {
     if (active >= 4) throw Error("Groq busy");
     active++;
     try {
@@ -231,14 +254,27 @@ export function groqModel(
           }),
         },
       );
-      if (r.status === 429) {
-        const retryAfterMs = parseRetryAfter(r.headers.get("retry-after"));
+      const headers = extractProviderHeaders(r.headers);
+      if (r.status === 401 || r.status === 403) {
         await r.body?.cancel();
-        throw new RateLimitError("Groq quota exhausted", retryAfterMs);
+        throw new AuthError(`Groq authentication failed (${r.status})`);
+      }
+      if (r.status === 429) {
+        await r.body?.cancel();
+        throw new RateLimitError(
+          "Groq quota exhausted",
+          headers.retryAfterMs,
+          headers,
+        );
       }
       const response = await readModelResponse(r, 64 * 1024);
       const parsed = z
         .object({
+          usage: z
+            .object({
+              total_tokens: z.number().optional(),
+            })
+            .optional(),
           choices: z
             .array(
               z.object({
@@ -252,11 +288,25 @@ export function groqModel(
             .min(1),
         })
         .parse(response);
-      return JSON.parse(parsed.choices[0]!.message.content);
+      return {
+        data: JSON.parse(parsed.choices[0]!.message.content),
+        totalTokens: parsed.usage?.total_tokens,
+        headers,
+      };
     } finally {
       active--;
     }
   };
+}
+
+export function groqModel(
+  apiKey: string,
+  modelName: string,
+  request: typeof fetch = fetch,
+): Generate {
+  const call = groqModelWithMeta(apiKey, modelName, request);
+  return async (system, input, format, maxTokens = 256) =>
+    (await call(system, input, format, maxTokens)).data;
 }
 
 export function fallbackGenerate(

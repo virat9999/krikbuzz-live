@@ -575,7 +575,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 49px;
+  min-height: 52px;
   padding: 8px 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -860,7 +860,7 @@ textarea.input {
   border: 1px solid var(--border-strong);
   border-radius: 16px;
   padding: 16px;
-  min-height: 360px;
+  min-height: 590px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1402,6 +1402,9 @@ table.data-table tr:last-child td {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+  }
+  .hero-board {
+    min-height: 420px;
   }
   .search-trigger {
     display: inline-flex;

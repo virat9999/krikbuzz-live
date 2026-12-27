@@ -521,7 +521,6 @@ function App() {
               type="button"
               className="search-trigger"
               onClick={() => setSearchOpen(true)}
-              aria-label="Search matches… (Ctrl+K)"
             >
               <UiIcon name="search" size={15} />
               <span>Search matches…</span>
@@ -572,7 +571,9 @@ function App() {
             >
               <UiIcon name="bell" />
               {notifications.unreadCount > 0 && (
-                <span className="badge-count">{notifications.unreadCount}</span>
+                <span className="badge-count" aria-hidden="true">
+                  {notifications.unreadCount}
+                </span>
               )}
             </button>
             <button

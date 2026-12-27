@@ -296,13 +296,7 @@ export function FanZoneView({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <section className="card">
         <div className="card-head">
-          <div>
-            <h1 style={{ margin: 0, fontSize: 22 }}>Fan Zone</h1>
-            <p className="muted" style={{ margin: "4px 0 0" }}>
-              Moderated match chat with delivery links, replies, reactions, and
-              rolling rate limits.
-            </p>
-          </div>
+          <h1 style={{ margin: 0, fontSize: 22 }}>Fan Zone</h1>
           <span className="pill off">
             {f.teams[0]} {f.score} ({f.time} ov)
           </span>

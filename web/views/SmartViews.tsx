@@ -42,8 +42,7 @@ export function SmartCatchUpView({
             <strong>You are completely caught up</strong>
             <span>
               Current live position: Game {live.game}, {live.innings},{" "}
-              {live.score} (seq #{live.seq}). No missed deliveries detected
-              since your last sync.
+              {live.score}. You are up to date with the latest delivery.
             </span>
             <div className="btn-row">
               <button
@@ -92,17 +91,18 @@ export function SmartCatchUpView({
                 </div>
                 {g.moments.length > 0 && (
                   <div className="btn-row">
-                    {g.moments.map((n) => (
+                    {g.moments.map((n, i) => (
                       <button
                         key={n}
                         type="button"
                         className="btn small"
+                        title={`Replay delivery #${n}`}
                         onClick={() => {
                           onSeek(n);
                           onNavigate("/time-machine");
                         }}
                       >
-                        Replay #{n}
+                        Key moment {i + 1}
                       </button>
                     ))}
                   </div>
@@ -168,7 +168,7 @@ export function TimeMachineView({
           }}
         >
           <label className="field" style={{ maxWidth: 200 }}>
-            Jump to sequence #
+            Jump to delivery #
             <input
               className="input"
               name="seq"
@@ -198,7 +198,7 @@ export function TimeMachineView({
             <strong>{f.time}</strong>
           </div>
           <div className="stat-box">
-            <span>Sequence</span>
+            <span>Delivery</span>
             <strong>#{f.seq}</strong>
           </div>
           <div className="stat-box">
@@ -233,8 +233,7 @@ export function MatchPulseView({ f }: { f: LiveView }) {
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Match Pulse</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              Deterministic scoring rate, recent legal deliveries, chase
-              pressure, and momentum indicators.
+              Recent scoring rate, wickets, chase pressure, and momentum.
             </p>
           </div>
           <SourceBadge source="simulated" />
@@ -355,8 +354,7 @@ export function AskAiView({
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Ask AI</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              Match-grounded assistant answering strictly from recorded facts as
-              of #{f.seq}
+              Answers based strictly on recorded match facts
               {frozen ? " (historical replay context)" : ""}.
             </p>
           </div>

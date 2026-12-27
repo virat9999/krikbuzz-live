@@ -19,6 +19,7 @@ declare global {
             opts: {
               theme: string;
               size: string;
+              shape?: string;
               width?: number;
               text?: string;
             },
@@ -92,8 +93,9 @@ function GoogleButton({
       window.google.accounts.id.renderButton(container.current, {
         theme: "filled_black",
         size: "large",
+        shape: "rectangular",
         text,
-        width: Math.min(360, container.current.clientWidth || 320),
+        width: Math.min(400, container.current.clientWidth || 320),
       });
       setReady(true);
     }
@@ -124,8 +126,24 @@ function GoogleButton({
     );
   }
   return (
-    <div style={{ width: "100%", minHeight: 44 }}>
-      <div ref={container} />
+    <div
+      style={{
+        width: "100%",
+        minHeight: 44,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <div
+        ref={container}
+        style={{
+          width: "100%",
+          display: "flex",
+          justifyContent: "center",
+        }}
+      />
       {!ready && <span className="muted">Loading Google Sign-In…</span>}
     </div>
   );

@@ -113,7 +113,7 @@ export function HomeView({
               >
                 <div className="feed-row">
                   <SourceBadge source="simulated" />
-                  <span className="muted">T20</span>
+                  <span className="muted">Game {f.game}</span>
                 </div>
                 <strong>
                   {f.teams[0]} vs {f.teams[1]}
@@ -121,9 +121,7 @@ export function HomeView({
                 <span className="tabular">
                   {f.score} ({f.time} ov) · {f.equation}
                 </span>
-                <span className="muted">
-                  Game {f.game} · Krikbuzz Virtual Oval
-                </span>
+                <span className="muted">T20 · Krikbuzz Virtual Oval</span>
               </button>
 
               {realLive.length > 0 ? (

@@ -11,34 +11,34 @@ export function SourceBadge({ source }: { source: string }) {
     return (
       <span className="pill live">
         <span className="pill-dot" />
-        Live provider
+        Live
       </span>
     );
   if (source === "delayed_provider")
     return (
       <span className="pill sim">
         <span className="pill-dot" />
-        Delayed provider
+        Delayed
       </span>
     );
   if (source === "simulated")
     return (
       <span className="pill sim">
         <span className="pill-dot" />
-        Simulated T20
+        Simulated
       </span>
     );
   if (source === "offline_cache")
     return (
       <span className="pill off">
         <span className="pill-dot" />
-        Offline cached
+        Cached
       </span>
     );
   return (
     <span className="pill off">
       <span className="pill-dot" />
-      Provider unavailable
+      Feed unavailable
     </span>
   );
 }

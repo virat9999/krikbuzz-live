@@ -423,7 +423,7 @@ function App() {
           />
         );
       case "leaderboard":
-        return <LeaderboardView f={f} user={auth.user} />;
+        return <LeaderboardView f={f} user={auth.user} onNavigate={navigate} />;
       case "fan-zone":
         return (
           <FanZoneView
@@ -535,12 +535,6 @@ function App() {
             >
               <span className="pill-dot" />
               {status}
-            </span>
-            <span
-              className="pill sim desktop-only"
-              title="Primary live feed source"
-            >
-              Simulated
             </span>
             <span
               className="mobile-status-dot"
@@ -701,8 +695,8 @@ function App() {
         {/* Functional Footer */}
         <footer className="app-footer">
           <div>
-            <strong>Krikbuzz Live</strong> · Original Midnight Teal broadcast
-            experience. Simulated matches are labelled explicitly.
+            <strong>Krikbuzz Live</strong> · Live cricket scores and match
+            insights. Simulated matches are labelled.
           </div>
           <div className="footer-links">
             <a

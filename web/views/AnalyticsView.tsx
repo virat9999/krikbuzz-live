@@ -1,6 +1,7 @@
 import { computeAnalytics } from "../../src/analytics";
 import { overs, rate } from "../../src/cricket";
 import { ManhattanChart, WormChart } from "../Charts";
+import { batterDisplayName, bowlerDisplayName } from "../playerNames";
 import { SourceBadge, type LiveView } from "../ScoreHero";
 
 export function AnalyticsView({
@@ -22,8 +23,7 @@ export function AnalyticsView({
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Match Analytics</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              {f.teams[0]} vs {f.teams[1]} · {f.innings} · Calculated strictly
-              from stored deliveries (seq #{f.seq}).
+              {f.teams[0]} vs {f.teams[1]} · {f.innings}
             </p>
           </div>
           <SourceBadge source="simulated" />
@@ -75,7 +75,7 @@ export function AnalyticsView({
             />
           </div>
           <p className="muted" style={{ margin: "8px 0 0" }}>
-            Model: <code>{analytics.winProbability.model}</code>.{" "}
+            Estimated from score, wickets, and balls remaining.{" "}
             {analytics.winProbability.qualification}
           </p>
         </section>
@@ -140,7 +140,9 @@ export function AnalyticsView({
               {analytics.partnerships.map((p) => (
                 <div className="kv-row" key={p.wicketNumber}>
                   <span>
-                    Wicket {p.wicketNumber}{" "}
+                    {p.wicketNumber === 1
+                      ? "Opening partnership"
+                      : `Partnership ${p.wicketNumber}`}{" "}
                     {p.active && <span className="pill live">Active</span>}
                   </span>
                   <b className="tabular">
@@ -175,7 +177,7 @@ export function AnalyticsView({
                   .map((b, i) => (
                     <tr key={i}>
                       <th>
-                        #{i + 1} · {b.status}
+                        {batterDisplayName(i)} · {b.status}
                       </th>
                       <td>{b.runs}</td>
                       <td>{b.balls}</td>
@@ -204,7 +206,7 @@ export function AnalyticsView({
               <tbody>
                 {f.state.bowlers.map((b, i) => (
                   <tr key={i}>
-                    <th>Bowler {i + 1}</th>
+                    <th>{bowlerDisplayName(i)}</th>
                     <td>{overs(b.balls)}</td>
                     <td>{b.runs}</td>
                     <td>{b.wickets}</td>

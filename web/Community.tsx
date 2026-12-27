@@ -192,7 +192,7 @@ export function Chat({
         )}
       </div>
       {!available ? (
-        <p>Moderation unavailable. Posting is paused.</p>
+        <p>Fan chat posting is paused pending moderation review.</p>
       ) : !fan ? (
         <button className="primary" onClick={profile}>
           Sign in to chat
@@ -345,8 +345,8 @@ export function Commentary({ seq, saving }: { seq: number; saving: boolean }) {
       {record?.seq === seq
         ? (record.line ??
           (record.configured && record.pending
-            ? "Commentary pending"
-            : "AI commentary unavailable"))
+            ? "Commentary updating…"
+            : "Commentary unavailable right now."))
         : null}
     </p>
   );

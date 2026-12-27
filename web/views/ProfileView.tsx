@@ -67,7 +67,7 @@ export function ProfileView({
             </button>
           </div>
           <div style={{ marginTop: 20 }}>
-            <h2>Theme (saved locally for guests)</h2>
+            <h2>Appearance</h2>
             <ThemeGrid theme={theme} onSelect={onThemeChange} />
           </div>
         </section>

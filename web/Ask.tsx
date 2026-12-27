@@ -97,7 +97,7 @@ export function Ask({
         }}
       >
         <label className="field">
-          Ask about this innings (grounded as of #{seq})
+          Ask about this innings
           <input
             className="input"
             value={text}
@@ -232,7 +232,9 @@ function Answer({
       </div>
       <p style={{ margin: 0 }}>
         {result.answer}{" "}
-        <span className="muted tabular">· As of #{result.seq}</span>
+        <span className="muted" title={`Based on delivery #${result.seq}`}>
+          · Verified from match data
+        </span>
       </p>
       {result.evidence.length > 0 && (
         <details>

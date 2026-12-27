@@ -2,6 +2,18 @@ import { useState } from "react";
 import { SourceBadge, type LiveView } from "../ScoreHero";
 import type { FixturesData, MatchResultRow } from "../useFixtures";
 
+function formatMargin(margin: string | null, outcome: string): string {
+  const raw = margin ?? outcome;
+  return raw
+    .replace(/\b1 runs\b/gi, "1 run")
+    .replace(/\b1 wickets\b/gi, "1 wicket")
+    .replace(/\b1 balls\b/gi, "1 ball");
+}
+
+function cleanMatchName(name: string): string {
+  return name.replace(/\s+/g, " ").trim();
+}
+
 export function LiveMatchesView({
   f,
   fixtures,
@@ -44,12 +56,12 @@ export function LiveMatchesView({
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Live Matches</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              Real provider fixtures and internal simulated matches are always
-              labelled separately.
+              Live cricket scores and simulated match updates, labelled by
+              source.
             </p>
           </div>
           <button type="button" className="btn small" onClick={onReload}>
-            Refresh provider
+            Refresh
           </button>
         </div>
 
@@ -72,7 +84,7 @@ export function LiveMatchesView({
               {k === "all"
                 ? "All"
                 : k === "provider"
-                  ? "Real provider"
+                  ? "Real matches"
                   : "Simulated"}
             </button>
           ))}
@@ -85,7 +97,7 @@ export function LiveMatchesView({
         )}
         {fixtures?.provider.stale && (
           <p className="alert-banner warn" role="status">
-            Provider data may be delayed: {fixtures.provider.error}
+            Live feed may be delayed: {fixtures.provider.error}
           </p>
         )}
       </section>
@@ -105,7 +117,7 @@ export function LiveMatchesView({
               <strong>
                 {f.teams[0]} vs {f.teams[1]}
               </strong>
-              <span className="pill sim">T20 · Game {f.game}</span>
+              <span className="pill off">T20 · Game {f.game}</span>
             </div>
             <div className="btn-row" style={{ gap: 16 }}>
               <strong className="tabular" style={{ fontSize: 20 }}>
@@ -113,10 +125,7 @@ export function LiveMatchesView({
               </strong>
               <span className="muted">{f.equation}</span>
             </div>
-            <span className="muted">
-              Krikbuzz Virtual Oval · Seq #{f.seq} · Updates automatically via
-              WebSocket
-            </span>
+            <span className="muted">Krikbuzz Virtual Oval · Live updates</span>
           </button>
         </section>
       )}
@@ -124,7 +133,7 @@ export function LiveMatchesView({
       {showReal && (
         <section className="card">
           <div className="card-head">
-            <h2>Live Provider Fixtures</h2>
+            <h2>Real Matches</h2>
             <SourceBadge source={fixtures?.provider.source ?? "unavailable"} />
           </div>
           {loading ? (
@@ -137,7 +146,7 @@ export function LiveMatchesView({
                     <SourceBadge source={m.source} />
                     <span className="muted">{m.format}</span>
                   </div>
-                  <strong>{m.name}</strong>
+                  <strong>{cleanMatchName(m.name)}</strong>
                   {m.scores.map((s, i) => (
                     <span key={i} className="tabular">
                       {s.inning}:{" "}
@@ -164,12 +173,12 @@ export function LiveMatchesView({
               <strong>
                 {fixtures?.provider.configured
                   ? "No live external matches match your filter"
-                  : "External cricket provider not configured"}
+                  : "External cricket feed not configured"}
               </strong>
               <span>
                 {fixtures?.provider.configured
                   ? "Check back shortly or browse upcoming fixtures."
-                  : "Set CRICAPI_KEY on the server to display real live fixtures. No fake fixtures are generated."}
+                  : "Add CRICAPI_KEY on the server to display real live fixtures. No fake fixtures are generated."}
               </span>
               <button
                 type="button"
@@ -208,8 +217,7 @@ export function UpcomingView({
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Upcoming Fixtures</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              Scheduled fixtures from the cricket provider in your local
-              timezone.
+              Scheduled fixtures shown in your local timezone.
             </p>
           </div>
           <div className="btn-row">
@@ -231,8 +239,8 @@ export function UpcomingView({
             <strong>No upcoming fixtures available</strong>
             <span>
               {fixtures?.provider.configured
-                ? "The provider returned no scheduled matches."
-                : "No external provider key (CRICAPI_KEY) is configured. Krikbuzz Live never fabricates upcoming fixtures."}
+                ? "No scheduled matches are listed right now."
+                : "No external cricket feed key is configured. Krikbuzz Live never fabricates upcoming fixtures."}
             </span>
             <button
               type="button"
@@ -250,7 +258,7 @@ export function UpcomingView({
                   <span className="pill off">{m.format}</span>
                   <SourceBadge source={m.source} />
                 </div>
-                <strong>{m.name}</strong>
+                <strong>{cleanMatchName(m.name)}</strong>
                 <span className="muted">{m.competition}</span>
                 <span className="muted">{m.venue}</span>
                 {m.startTime && (
@@ -280,7 +288,9 @@ export function ResultsView({
   onNavigate: (path: string) => void;
   onSeek: (seq: number) => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
   const realResults = fixtures?.provider.results ?? [];
+  const visibleResults = showAll ? results : results.slice(0, 12);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -289,8 +299,7 @@ export function ResultsView({
           <div>
             <h1 style={{ margin: 0, fontSize: 22 }}>Completed Results</h1>
             <p className="muted" style={{ margin: "4px 0 0" }}>
-              Completed match history persisted in the database. Real and
-              simulated results are strictly separated.
+              Completed match scores and summaries, grouped by source.
             </p>
           </div>
           <button
@@ -302,16 +311,16 @@ export function ResultsView({
           </button>
         </div>
 
-        <h2>Completed Provider Matches</h2>
+        <h2>Real Match Results</h2>
         {loading ? (
           <div className="loading-skeleton" />
         ) : realResults.length === 0 ? (
           <div className="empty-state" style={{ marginBottom: 18 }}>
-            <strong>No completed external provider results</strong>
+            <strong>No completed real match results</strong>
             <span>
               {fixtures?.provider.configured
-                ? "No completed fixtures were returned in the current provider window."
-                : "Set CRICAPI_KEY on the server to display real match results."}
+                ? "No completed fixtures were returned in the current window."
+                : "Add CRICAPI_KEY on the server to display real match results."}
             </span>
           </div>
         ) : (
@@ -319,10 +328,10 @@ export function ResultsView({
             {realResults.map((m) => (
               <article key={m.id} className="feed-item">
                 <div className="feed-row">
-                  <SourceBadge source={m.source} />
+                  <span className="pill off">Completed</span>
                   <span className="muted">{m.format}</span>
                 </div>
-                <strong>{m.name}</strong>
+                <strong>{cleanMatchName(m.name)}</strong>
                 {m.scores.map((s, i) => (
                   <span key={i} className="tabular">
                     {s.inning}:{" "}
@@ -339,50 +348,65 @@ export function ResultsView({
           </div>
         )}
 
-        <h2>Simulated T20 History</h2>
+        <h2>Simulated Match History</h2>
         {results.length === 0 ? (
           <div className="empty-state">
-            <strong>No completed simulated games recorded yet</strong>
+            <strong>No completed simulated games yet</strong>
             <span>
-              Completed games are stored permanently in PostgreSQL after the 2nd
-              innings concludes.
+              Completed games appear here after the second innings concludes.
             </span>
           </div>
         ) : (
-          <div className="grid-2">
-            {results.map((r) => (
-              <article key={`${r.source}-${r.game}`} className="feed-item">
-                <div className="feed-row">
-                  <SourceBadge source="simulated" />
-                  <span className="muted">Game {r.game}</span>
-                </div>
-                <strong>
-                  {r.teamA} vs {r.teamB}
-                </strong>
-                <span className="tabular">
-                  1st: {r.innings1Score ?? "—"} · 2nd: {r.innings2Score ?? "—"}
-                </span>
-                <b>{r.margin ?? r.outcome}</b>
-                <span className="muted">
-                  {r.venue} · {new Date(r.completedAt).toLocaleString()}
-                </span>
-                {r.seq && (
-                  <div className="btn-row">
-                    <button
-                      type="button"
-                      className="btn small"
-                      onClick={() => {
-                        onSeek(r.seq!);
-                        onNavigate("/time-machine");
-                      }}
-                    >
-                      Inspect final ball #{r.seq}
-                    </button>
+          <>
+            <div className="grid-2">
+              {visibleResults.map((r) => (
+                <article key={`${r.source}-${r.game}`} className="feed-item">
+                  <div className="feed-row">
+                    <SourceBadge source="simulated" />
+                    <span className="muted">Game {r.game}</span>
                   </div>
-                )}
-              </article>
-            ))}
-          </div>
+                  <strong>
+                    {r.teamA} vs {r.teamB}
+                  </strong>
+                  <span className="tabular">
+                    1st: {r.innings1Score ?? "—"} · 2nd:{" "}
+                    {r.innings2Score ?? "—"}
+                  </span>
+                  <b>{formatMargin(r.margin, r.outcome)}</b>
+                  <span className="muted">
+                    {r.venue} · {new Date(r.completedAt).toLocaleString()}
+                  </span>
+                  {r.seq && (
+                    <div className="btn-row">
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={() => {
+                          onSeek(r.seq!);
+                          onNavigate("/time-machine");
+                        }}
+                      >
+                        Replay final ball
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+            {results.length > 12 && (
+              <div className="btn-row" style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => setShowAll(!showAll)}
+                >
+                  {showAll
+                    ? "Show latest 12"
+                    : `Show all (${results.length} games)`}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

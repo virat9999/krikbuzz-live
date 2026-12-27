@@ -158,9 +158,11 @@ export function PredictionsView({
 export function LeaderboardView({
   f,
   user,
+  onNavigate,
 }: {
   f: LiveView;
   user: BrowserUser | null;
+  onNavigate: (path: string) => void;
 }) {
   const [rows, setRows] = useState<
     z.infer<typeof rankingsSchema>["leaderboard"] | null
@@ -229,6 +231,13 @@ export function LeaderboardView({
             <span>
               Submit a prediction before an over starts to enter the standings.
             </span>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => onNavigate("/predictions")}
+            >
+              Make a Prediction
+            </button>
           </div>
         ) : (
           <div className="table-wrap" tabIndex={0}>

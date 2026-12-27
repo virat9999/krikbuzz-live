@@ -9,8 +9,11 @@ while true; do
     ts="$(date -u +%Y%m%d)"
     out="$DATA/backups/krik-$ts.dump"
     if [ ! -f "$out" ]; then
+      set -a
+      . "$DATA/secrets.env"
+      set +a
       tmp="$out.tmp"
-      if pg_dump -Fc krik > "$tmp" && pg_restore --list "$tmp" >/dev/null; then
+      if PGPASSWORD="$PG_OWNER_PW" pg_dump -h 127.0.0.1 -U krikowner -Fc krik > "$tmp" && pg_restore --list "$tmp" >/dev/null; then
         mv "$tmp" "$out"
         echo "BACKUP_OK $out $(du -h "$out" | cut -f1)"
       else

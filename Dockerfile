@@ -15,7 +15,8 @@ FROM node:22-bookworm-slim AS runtime
 ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     DATA_DIR=/data \
-    PORT=8080
+    PORT=8080 \
+    TINI_SUBREAPER=1
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       curl \

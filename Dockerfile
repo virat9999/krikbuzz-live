@@ -18,15 +18,19 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PORT=8080
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-      postgresql-16 \
-      postgresql-client-16 \
+      curl \
+      ca-certificates \
+      gnupg \
+      openssl \
+      tini \
       redis-server \
       nginx \
       supervisor \
-      openssl \
-      curl \
-      ca-certificates \
-      tini \
+    && install -d -m 0755 /etc/apt/keyrings \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/keyrings/postgresql.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends postgresql-16 postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -s /usr/sbin/nologin krik
 
